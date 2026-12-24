@@ -18,6 +18,7 @@ from pathlib import Path
 from dataclasses import dataclass
 import tempfile
 
+from baitUtils.coverage_engine import read_reference
 from baitUtils.coverage_stats import CoverageAnalyzer
 from baitUtils.mapping_utils import run_mapper
 from baitUtils.gap_analysis import GapAnalyzer
@@ -105,6 +106,7 @@ class ComparativeAnalyzer:
         self.reference_analysis_window = reference_analysis_window
         self.temp_dir = str(temp_dir) if temp_dir else None
         
+        self._reference_sequences: Optional[Dict[str, str]] = None
         self.oligo_sets: List[OligoSetResult] = []
         self.reference_analysis: Optional[Dict] = None
         self.comparison_matrix: Optional[pd.DataFrame] = None
@@ -143,6 +145,12 @@ class ComparativeAnalyzer:
                           threads=self.threads, min_identity=self.min_identity,
                           minimap2_preset=self.minimap2_preset)
     
+    def _reference(self) -> Dict[str, str]:
+        """Parse the reference FASTA on first use and share it across all sets."""
+        if self._reference_sequences is None:
+            self._reference_sequences = read_reference(self.reference_file)
+        return self._reference_sequences
+
     def _analyze_oligo_set(self, name: str, oligo_file: str, psl_file: str) -> OligoSetResult:
         """Perform complete analysis of a single oligo set."""
         
@@ -156,7 +164,8 @@ class ComparativeAnalyzer:
             min_length=self.min_length,
             oligos_file=oligo_file,
             strand=self.strand,
-            max_hits=self.max_hits
+            max_hits=self.max_hits,
+            reference_sequences=self._reference()
         )
         coverage_stats = coverage_analyzer.analyze()
         

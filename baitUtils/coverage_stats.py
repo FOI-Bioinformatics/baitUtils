@@ -17,7 +17,9 @@ from datetime import datetime
 
 
 from baitUtils.cli_utils import InputError
-from baitUtils.coverage_engine import find_gap_intervals, read_reference  # noqa: F401  (find_gap_intervals re-exported)
+from baitUtils.coverage_engine import (  # noqa: F401  (find_gap_intervals re-exported)
+    depth_arrays, find_gap_intervals, mappings_from_hits, read_reference,
+)
 from baitUtils.mapping_utils import SequenceLoader, parse_alignments, build_hit_table
 from baitUtils.sequence_features import encode
 
@@ -37,6 +39,7 @@ class CoverageAnalyzer:
         oligos_file: Optional[Path] = None,
         strand: str = "both",
         max_hits: Optional[int] = None,
+        reference_sequences: Optional[Dict[str, str]] = None,
     ):
         """
         Initialize the coverage analyzer.
@@ -52,6 +55,8 @@ class CoverageAnalyzer:
             strand: 'both', 'plus' or 'minus'; hits on the other strand are dropped
             max_hits: Baits with more passing hits than this are treated as
                 unmapped (off-target filter); None keeps every bait
+            reference_sequences: Already parsed reference ({id: sequence});
+                reference_file is read only when this is None
         """
         self.psl_file = Path(psl_file)
         self.reference_file = Path(reference_file)
@@ -64,11 +69,13 @@ class CoverageAnalyzer:
         self.min_length = min_length
         
         # Data storage
+        self._given_sequences = reference_sequences
         self.reference_sequences = {}
         self.mappings = []
         self.coverage_arrays = {}
         self.n_masks = {}
         self.hit_table = None
+        self._kept_hits = []
         self.stats = {}
     
     def analyze(self) -> Dict[str, Any]:
@@ -93,9 +100,12 @@ class CoverageAnalyzer:
         return self.stats
     
     def _load_reference_sequences(self) -> None:
-        """Load reference sequences from FASTA file."""
+        """Load reference sequences, from the FASTA file unless already given."""
         try:
-            for ref_id, sequence in read_reference(self.reference_file).items():
+            sequences = self._given_sequences
+            if sequences is None:
+                sequences = read_reference(self.reference_file)
+            for ref_id, sequence in sequences.items():
                 self.reference_sequences[ref_id] = {
                     'sequence': sequence,
                     'length': len(sequence)
@@ -135,6 +145,7 @@ class CoverageAnalyzer:
                 'strand': hit.strand,
                 'blocks': hit.target_blocks,
             })
+        self._kept_hits = kept_hits
         self.hit_table = build_hit_table(kept_hits)
         logging.info(f"Parsed {len(self.mappings)} valid mappings from {total} total lines")
         
@@ -144,29 +155,19 @@ class CoverageAnalyzer:
             self.hit_table['multi_mapping_excluded'] = self.hit_table['oligo_id'].isin(multi)
             if multi:
                 self.mappings = [m for m in self.mappings if m['query_name'] not in multi]
+                self._kept_hits = [h for h in self._kept_hits if h.q_name not in multi]
                 logging.info(f"Excluded {len(multi)} baits with more than {self.max_hits} hits "
                              f"({len(self.mappings)} mappings remain)")
     
     def _compute_coverage_arrays(self) -> None:
-        """Compute coverage depth arrays for each reference sequence."""
-        # Initialize coverage arrays
-        for ref_id, ref_data in self.reference_sequences.items():
-            self.coverage_arrays[ref_id] = np.zeros(ref_data['length'], dtype=np.int32)
-        
-        # Add coverage from aligned blocks; target inserts are not covered
-        for mapping in self.mappings:
-            ref_id = mapping['target_name']
-            if ref_id not in self.coverage_arrays:
-                continue
-            ref_len = len(self.coverage_arrays[ref_id])
-            for start, end in mapping.get('blocks', [(mapping['target_start'], mapping['target_end'])]):
-                start = max(0, start)
-                end = min(ref_len, end)
-                if start < end:
-                    self.coverage_arrays[ref_id][start:end] += 1
-        
+        """Depth arrays per reference from the aligned blocks of the kept hits (coverage engine)."""
+        lengths = {ref_id: ref['length'] for ref_id, ref in self.reference_sequences.items()}
+        mappings = mappings_from_hits(self._kept_hits, lengths)
+        self.coverage_arrays = depth_arrays(
+            (m for maps in mappings.values() for m in maps), lengths
+        )
         logging.info("Coverage arrays computed for all reference sequences")
-    
+
     def _calculate_statistics(self) -> None:
         """Calculate comprehensive coverage statistics."""
         self.stats = {

@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock, mock_open
 import numpy as np
 import pandas as pd
+import Bio.SeqIO
 
 from baitUtils.evaluate import main, validate_inputs, generate_recommendations, print_summary
 from baitUtils.coverage_stats import CoverageAnalyzer
@@ -467,6 +468,31 @@ class TestIntegrationScenarios(unittest.TestCase):
         self.assertTrue(any('breadth' in rec.lower() for rec in recommendations))
         self.assertTrue(any('gap' in rec.lower() for rec in recommendations))
         self.assertTrue(any('mapping efficiency' in rec.lower() for rec in recommendations))
+
+
+def _count_reference_parses(monkeypatch):
+    calls = []
+    real = Bio.SeqIO.parse
+
+    def counting(handle, fmt, *a, **k):
+        calls.append(str(getattr(handle, "name", handle)))
+        return real(handle, fmt, *a, **k)
+
+    monkeypatch.setattr(Bio.SeqIO, "parse", counting)
+    return calls
+
+
+def test_evaluate_reads_reference_once(dataset, tmp_path, run_cli, fake_pblat, monkeypatch):
+    calls = _count_reference_parses(monkeypatch)
+    run_cli(["evaluate", "-i", dataset["baits"], "-r", dataset["reference"], "-o", tmp_path / "e"])
+    assert calls.count(str(dataset["reference"])) == 1
+
+
+def test_compare_reads_reference_once(dataset, tmp_path, run_cli, fake_pblat, monkeypatch):
+    calls = _count_reference_parses(monkeypatch)
+    run_cli(["compare", "-r", dataset["reference"], "-o", tmp_path / "c",
+             "--sets", f"Full:{dataset['baits']}", f"Subset:{dataset['baits_subset']}"])
+    assert calls.count(str(dataset["reference"])) == 1
 
 
 if __name__ == '__main__':
