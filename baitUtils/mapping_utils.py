@@ -20,40 +20,8 @@ from pathlib import Path
 import pandas as pd
 from Bio import SeqIO
 
-from baitUtils.cli_utils import InputError
-
 
 PSL_HEADER_PREFIXES = ("psLayout", "match", "-", "#", "no matches")
-
-
-def read_reference_fasta(fasta_path: Union[str, Path]) -> Dict[str, str]:
-    """
-    Reference sequences by id, in file order, for every command.
-
-    Duplicate ids are an error: the records would otherwise be merged and one
-    of them silently lost. Empty records are skipped with a warning, since a
-    reference of length 0 can hold no hits and breaks coverage arrays and
-    bedtools genome files.
-    """
-    sequences: Dict[str, str] = {}
-    empty: List[str] = []
-    duplicates: List[str] = []
-    for record in SeqIO.parse(str(fasta_path), "fasta"):
-        if record.id in sequences or record.id in empty:
-            duplicates.append(record.id)
-            continue
-        sequence = str(record.seq)
-        if not sequence:
-            empty.append(record.id)
-            continue
-        sequences[record.id] = sequence
-    if duplicates:
-        shown = ", ".join(sorted(set(duplicates))[:10])
-        raise InputError(f"Duplicate sequence id(s) in {fasta_path}: {shown}. "
-                         "Reference ids must be unique.")
-    if empty:
-        logging.warning(f"Skipped {len(empty)} empty record(s) in {fasta_path}: {', '.join(empty[:10])}")
-    return sequences
 
 
 @dataclass

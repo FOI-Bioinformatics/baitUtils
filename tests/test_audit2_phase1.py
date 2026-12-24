@@ -225,10 +225,10 @@ class TestReferenceRecords:
     def test_duplicate_ids_are_an_error(self, tmp_path):
         """N-24: two records named 'dup' were merged into one 1000 bp reference."""
         from baitUtils.cli_utils import InputError
-        from baitUtils.mapping_utils import read_reference_fasta
+        from baitUtils.coverage_engine import read_reference
         path = _fasta(tmp_path / "dup.fa", [("dup first", "A" * 3000), ("dup second", "C" * 1000)])
         with pytest.raises(InputError, match="Duplicate sequence id"):
-            read_reference_fasta(path)
+            read_reference(path)
 
     def test_duplicate_ids_stop_evaluate_with_one_message(self, dataset, tmp_path, run_cli, capsys, fake_pblat):
         reference = _fasta(tmp_path / "dup.fa", [("chrA", "ACGT" * 100), ("chrA", "ACGT" * 50)])

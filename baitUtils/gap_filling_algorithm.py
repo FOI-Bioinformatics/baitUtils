@@ -12,28 +12,8 @@ import math
 import bisect
 from typing import Dict, List, Tuple, Set, Optional
 from collections import defaultdict
-from dataclasses import dataclass
 
-
-@dataclass
-class OligoMapping:
-    """One alignment of an oligo to a reference, spanning its aligned blocks."""
-    oligo_id: str
-    ref_id: str
-    start: int
-    end: int
-    score: float = 1.0
-    hit_id: str = "0"
-    blocks: Optional[List[Tuple[int, int]]] = None
-
-    def __post_init__(self):
-        if self.blocks is None:
-            self.blocks = [(self.start, self.end)]
-
-    @property
-    def key(self) -> Tuple[str, str, str]:
-        """Identifies this mapping (oligo, reference, hit) rather than the oligo alone."""
-        return (self.oligo_id, self.ref_id, self.hit_id)
+from baitUtils.coverage_engine import OligoMapping  # noqa: F401  (re-exported)
 
 
 class CoveragePatternAnalyzer:

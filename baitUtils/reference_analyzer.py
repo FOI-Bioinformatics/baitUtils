@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 from scipy import stats
 
-from baitUtils.mapping_utils import read_reference_fasta
+from baitUtils.coverage_engine import read_reference
 from baitUtils.sequence_features import (
     encode, sequence_summary, window_features, window_coverage,
 )
@@ -113,7 +113,7 @@ class ReferenceAnalyzer:
         if self.reference_sequences:
             logging.info(f"Using {len(self.reference_sequences)} reference sequences already loaded")
             return
-        self.reference_sequences.update(read_reference_fasta(self.reference_file))
+        self.reference_sequences.update(read_reference(self.reference_file))
         logging.info(f"Loaded {len(self.reference_sequences)} reference sequences")
 
     # -------------------------------------------------------------- features

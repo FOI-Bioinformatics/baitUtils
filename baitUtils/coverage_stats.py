@@ -10,38 +10,17 @@ coverage metrics including breadth, depth, uniformity, and distributions.
 
 import logging
 from pathlib import Path
-from typing import Dict, List, Tuple, Any, Optional
+from typing import Dict, Any, Optional
 import numpy as np
 import pandas as pd
 from datetime import datetime
 
 
 from baitUtils.cli_utils import InputError
-from baitUtils.mapping_utils import SequenceLoader, parse_alignments, build_hit_table, read_reference_fasta
+from baitUtils.coverage_engine import find_gap_intervals, read_reference  # noqa: F401  (find_gap_intervals re-exported)
+from baitUtils.mapping_utils import SequenceLoader, parse_alignments, build_hit_table
 from baitUtils.sequence_features import encode
 
-
-
-def find_gap_intervals(coverage_array: np.ndarray, min_coverage: float = 1.0,
-                       n_mask: Optional[np.ndarray] = None) -> List[Tuple[int, int]]:
-    """
-    Return half-open (start, end) intervals where depth is below min_coverage.
-
-    Coordinates are 0-based and follow BED conventions, so an interval
-    (start, end) covers positions start .. end - 1. With n_mask (True at N
-    positions) N bases are not part of any gap: a gap is an uncovered stretch
-    of real sequence, and a run of N splits it.
-    """
-    below = np.asarray(coverage_array) < min_coverage
-    if n_mask is not None:
-        below = below & ~np.asarray(n_mask, dtype=bool)
-    if below.size == 0 or not below.any():
-        return []
-    padded = np.concatenate(([False], below, [False])).astype(np.int8)
-    edges = np.diff(padded)
-    starts = np.flatnonzero(edges == 1)
-    ends = np.flatnonzero(edges == -1)
-    return [(int(s), int(e)) for s, e in zip(starts, ends)]
 
 
 class CoverageAnalyzer:
@@ -116,7 +95,7 @@ class CoverageAnalyzer:
     def _load_reference_sequences(self) -> None:
         """Load reference sequences from FASTA file."""
         try:
-            for ref_id, sequence in read_reference_fasta(self.reference_file).items():
+            for ref_id, sequence in read_reference(self.reference_file).items():
                 self.reference_sequences[ref_id] = {
                     'sequence': sequence,
                     'length': len(sequence)

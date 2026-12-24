@@ -17,7 +17,7 @@ from collections import Counter
 
 from baitUtils.cli_utils import InputError
 from baitUtils.coverage_stats import find_gap_intervals
-from baitUtils.mapping_utils import read_reference_fasta
+from baitUtils.coverage_engine import read_reference
 from baitUtils.sequence_features import (
     encode, repeat_content,
     gc_content as sf_gc_content, shannon_entropy as sf_shannon_entropy,
@@ -104,7 +104,7 @@ class GapAnalyzer:
             logging.info(f"Using {len(self.reference_sequences)} reference sequences already loaded")
             return
         try:
-            self.reference_sequences.update(read_reference_fasta(self.reference_file))
+            self.reference_sequences.update(read_reference(self.reference_file))
 
             logging.info(f"Loaded {len(self.reference_sequences)} reference sequences for gap analysis")
             

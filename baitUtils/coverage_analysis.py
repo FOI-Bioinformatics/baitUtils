@@ -25,7 +25,8 @@ from Bio.SeqRecord import SeqRecord
 
 from baitUtils.cli_utils import InputError
 from baitUtils.gap_filling_algorithm import OligoMapping
-from baitUtils.mapping_utils import parse_alignments, filter_hits, read_reference_fasta
+from baitUtils.coverage_engine import read_reference
+from baitUtils.mapping_utils import parse_alignments, filter_hits
 
 
 def merge_uncovered_intervals(
@@ -109,7 +110,7 @@ class GenomeFileHandler:
         """
         chrom_sizes = defaultdict(int)
         if reference_fasta is not None:
-            for ref_id, sequence in read_reference_fasta(reference_fasta).items():
+            for ref_id, sequence in read_reference(reference_fasta).items():
                 chrom_sizes[ref_id] = len(sequence)
         else:
             logging.warning("No reference FASTA given; reference sizes are taken from the last mapped base")
@@ -267,7 +268,7 @@ class SequenceProcessor:
         and, when n_split_path is given, the regions split at 'N' runs into
         pieces of at least oligo_length bases.
         """
-        reference_seqs = {ref_id: Seq(sequence) for ref_id, sequence in read_reference_fasta(fasta_path).items()}
+        reference_seqs = {ref_id: Seq(sequence) for ref_id, sequence in read_reference(fasta_path).items()}
         
         uncovered_records = []
         n_split_records = []
@@ -323,7 +324,7 @@ class SequenceLoader:
         """Load reference sequences from FASTA file."""
         sequences = {}
         try:
-            sequences = read_reference_fasta(fasta_path)
+            sequences = read_reference(fasta_path)
             logging.info(f"Loaded {len(sequences)} reference sequences")
         except InputError:
             raise
