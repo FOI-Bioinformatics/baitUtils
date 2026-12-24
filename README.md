@@ -13,7 +13,9 @@ additional baits to close gaps, and compares alternative designs.
 See [CHANGELOG.md](CHANGELOG.md) for the changes in each release. 0.6.0
 renamed the options to kebab-case (the old spellings still work), moved the
 quality score to a 0-1 scale, redesigned the HTML reports and requires
-Python 3.12.
+Python 3.12. 0.7.0 computes coverage in `check` and `fill` with numpy, so
+bedtools is no longer needed, and replaces the selection in `fill` by a
+marginal-gain selection.
 
 ## Installation
 
@@ -21,11 +23,10 @@ Requirements: Python 3.12 or later. External tools are needed for parts of
 the workflow:
 
 - pblat or minimap2 for `map`, `evaluate` and `compare` (`--mapper`)
-- bedtools (with the pybedtools package) for `check` and `fill`
 - ViennaRNA (optional) for the hairpin and dimer energies in `stats`
 
 ```bash
-conda create -n baitutils -c conda-forge -c bioconda python=3.12 pblat minimap2 bedtools pybedtools viennarna
+conda create -n baitutils -c conda-forge -c bioconda python=3.12 pblat minimap2 viennarna
 conda activate baitutils
 
 # from a release: the wheel is attached to each GitHub release
@@ -38,7 +39,7 @@ pip install -e ./baitUtils
 
 baitUtils is not on PyPI yet. Python dependencies (installed by pip): numpy,
 pandas, matplotlib, seaborn, scikit-learn, biopython (1.80 or later), plotly
-and scipy. `pip install ".[bedtools]"` adds pybedtools.
+and scipy.
 
 ## Commands
 
@@ -47,8 +48,8 @@ and scipy. `pip install ".[bedtools]"` adds pybedtools.
 | `stats`    | Per-bait sequence statistics and filtering                   | ViennaRNA (opt) |
 | `plot`     | Plots from a statistics table                                |                 |
 | `map`      | Map baits to a reference; per-bait hit table                 | pblat/minimap2  |
-| `check`    | Coverage and uncovered regions from a PSL or PAF file        | bedtools        |
-| `fill`     | Greedy multi-pass selection of baits to close gaps           | bedtools        |
+| `check`    | Coverage and uncovered regions from a PSL or PAF file        |                 |
+| `fill`     | Marginal-gain selection of baits to close gaps               |                 |
 | `evaluate` | Mapping, coverage, gaps, quality score and HTML report       | pblat/minimap2  |
 | `compare`  | Evaluate several bait sets and test differences between them | pblat/minimap2  |
 
@@ -162,45 +163,64 @@ baitUtils check --alignments mapping/run-mapping.psl --reference reference.fasta
   --uncovered-fasta uncovered.fasta --n-split-fasta uncovered_split.fasta
 ```
 
-Converts PSL or PAF hits (aligned blocks) to BED, computes depth with bedtools and
+Converts PSL or PAF hits (aligned blocks) to intervals, computes depth with
+numpy (`baitUtils/coverage_engine.py`, the same engine as `evaluate`) and
 reports runs below `--min-coverage` (default 1). Hits count when their BLAT
 identity is at least `--min-identity` (default 90) and their aligned length
 at least `--min-length` (default 100), the same defaults as `evaluate`. `--strand plus` or `--strand minus`
 restricts the hits to one target strand (also in `fill`, `evaluate` and
 `compare`; the default counts both). Reference sizes come from the FASTA, so
-regions after the last mapped bait are included. `--forced-oligos` restricts
-the check to a list of bait IDs. `--longest-uncovered-out` lists the uncovered
+regions after the last mapped bait are included; hits on references that are
+not in the FASTA are skipped with a warning, and blocks are clipped to the
+reference end. No hit left after the filters, or none on a reference in the
+FASTA (usually a reference name mismatch), stops the run with exit status 1.
+`--forced-oligos` restricts the check to a list of bait IDs; IDs without a
+passing hit are named in a warning. `--longest-uncovered-out` lists the uncovered
 stretches, limited to those of at least `--uncovered-length-cutoff` bases
 (default 0, all). `--uncovered-fasta` exports the uncovered
 sequence, optionally extended by `--extend-region`; with `--n-split-fasta`
 the regions are also written split at N runs into pieces of at least
-`--min-oligo-length`. `--temp-dir` chooses where the run's temporary
-directory is created.
+`--min-oligo-length`. Depth in check and fill is held in memory; a 50 Mb reference with 300k alignments peaked at about 1.3 GB.
+`--temp-dir` has no effect since 0.7.0 (a warning is printed) and will be
+removed in 1.0.
 
 ### fill
 
 ```bash
 baitUtils fill --alignments mapping/run-mapping.psl --reference reference.fasta \
-  --output selected.txt --min-coverage 1 --spacing-distance 30 \
-  --min-contribution 5 --max-passes 5
+  --output selected.txt --min-coverage 1 --min-contribution 5 \
+  --baits baits.fasta --max-baits 5000
 ```
 
-Greedy multi-pass selection: each pass scores every unselected mapping by
-its overlap with uncovered regions (weighted by region length, local
-difficulty and reference GC), and accepts candidates subject to
-`--spacing-distance` between start positions, at most `--max-oligos-per-pass`
-per pass when given. Selection is per mapping, so a
-bait with several loci contributes only the locus that was chosen. Stops at
-`--max-passes`, after `--stall-rounds` passes in a row without fewer
-uncovered bases (default 3), or when every base reaches `--min-coverage`.
+Selection works on baits. Choosing a bait adds depth on every locus it maps
+to. The gain of a bait is the number of uncovered depth units (positions
+times missing depth up to `--min-coverage`) it closes; a bait whose own loci
+overlap is not credited twice. A lazy greedy search picks the bait with the
+largest gain, breaking ties by the distance of the GC fraction of its first
+locus from 0.5 and then by bait ID. Selection stops when no bait closes at
+least `--min-contribution` units (default 5), when everything is covered, or
+when `--max-baits` baits have been selected (forced baits not counted).
 Baits in `--forced-oligos` are always included; those without a hit that
-passes the filters are kept in the output with a warning. Because of the spacing rule, depth above 1 at a position can only
-come from different baits that start at least the spacing apart, so
-`--min-coverage` above 1 is reported with a warning.
+passes the filters are kept in the output with a warning.
+`--spacing-distance` (default 0, no constraint) skips baits whose start lies
+closer than the given distance to a selected bait on the same reference; a
+skipped bait is not reconsidered, so a non-zero value can leave coverable
+bases open.
 
-Writes the selected bait IDs to `--output`, the selected loci to
-`<output>_mappings.tsv`, and the same optional coverage and uncovered-region
-outputs as `check`.
+For `--output selected.txt` the outputs are:
+
+- `selected.txt`: selected bait IDs, sorted
+- `selected_mappings.tsv`: every locus of every selected bait
+- `selected_selection.tsv`: `rank`, `oligo_id`, `gain`, `forced`, in
+  selection order (forced baits first)
+- `selected.fasta`: the selected sequences, written with `--baits FASTA`
+
+fill stops with exit status 1, before it writes anything, if `--baits` does
+not exist or if an output path equals an input path or another output path.
+The same optional coverage and uncovered-region outputs as `check` are also
+available. `--max-passes`, `--stall-rounds`, `--max-oligos-per-pass` and
+`--temp-dir` have no effect since 0.7.0 (a warning is printed) and will be
+removed in 1.0.
 
 ### evaluate
 
@@ -357,8 +377,10 @@ python -m pytest tests/
 
 The suite includes end-to-end runs of every command on a small dataset with
 hand-derived expected values; pblat and minimap2 are replaced by scripts on
-PATH. Tests that need bedtools, pblat or ViennaRNA are skipped when the tools
-are absent and run in CI in a conda job. CI runs Python 3.12 and 3.13 on
+PATH. Tests that need pblat, minimap2 or ViennaRNA are skipped when the tools
+are absent and run in CI in a conda job. The comparison of the coverage
+engine with `bedtools genomecov` runs only when the bedtools binary is on
+PATH. CI runs Python 3.12 and 3.13 on
 Ubuntu and macOS.
 
 ## Citation

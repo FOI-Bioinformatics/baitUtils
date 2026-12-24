@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to baitUtils! This document provides guidelines for contributing to the project.
 
-## 🚀 Quick Start for Contributors
+## Quick Start for Contributors
 
 1. **Fork the repository** on GitHub
 2. **Clone your fork** locally:
@@ -12,7 +12,7 @@ Thank you for your interest in contributing to baitUtils! This document provides
    ```
 3. **Set up development environment**:
    ```bash
-   conda create -n baitutils-dev -c conda-forge -c bioconda python=3.12 pblat minimap2 bedtools pybedtools viennarna
+   conda create -n baitutils-dev -c conda-forge -c bioconda python=3.12 pblat minimap2 viennarna
    conda activate baitutils-dev
    pip install -e ".[dev]"
    ```
@@ -21,7 +21,7 @@ Thank you for your interest in contributing to baitUtils! This document provides
    git checkout -b feature/your-feature-name
    ```
 
-## 🧪 Development Guidelines
+## Development Guidelines
 
 ### Code Style
 - Follow PEP 8 Python style guidelines
@@ -37,8 +37,9 @@ Thank you for your interest in contributing to baitUtils! This document provides
   ```bash
   python -m pytest tests/
   ```
-- Tests that need bedtools, pblat or ViennaRNA skip when the tool is absent;
-  CI runs them in its `external-tools` job
+- Tests that need pblat, minimap2 or ViennaRNA skip when the tool is absent;
+  CI runs them in its `external-tools` job, which also has the bedtools
+  binary for the comparison of the coverage engine with `bedtools genomecov`
 - CI runs Python 3.12 and 3.13 on Ubuntu and macOS and reports coverage to
   Codecov; keep new code covered by tests
 
@@ -56,7 +57,7 @@ flake8 baitUtils/ --select=E9,F63,F7,F82
 - Update CLAUDE.md with technical details
 - Add an entry to the "Unreleased" section of CHANGELOG.md
 
-## 📝 Contribution Types
+## Contribution Types
 
 ### Bug Reports
 - Open a GitHub issue
@@ -75,7 +76,7 @@ flake8 baitUtils/ --select=E9,F63,F7,F82
 - Update documentation
 - Ensure all CI checks pass
 
-## 🔧 Architecture Overview
+## Architecture Overview
 
 Each command (`stats`, `plot`, `map`, `check`, `fill`, `evaluate`,
 `compare`) has a module with `add_arguments(parser)` and `main(args)`;
@@ -83,7 +84,9 @@ Each command (`stats`, `plot`, `map`, `check`, `fill`, `evaluate`,
 
 ### Key Components
 - `mapping_utils.py` - pblat and minimap2 runners and the single PSL/PAF parser
+- `coverage_engine.py` - Reference loading, depth arrays and uncovered intervals shared by every coverage command
 - `coverage_stats.py` - Per-base coverage, breadth, depth and exports
+- `gap_filling_algorithm.py` - Marginal-gain bait selection for `fill`
 - `gap_analysis.py`, `reference_analyzer.py` - Gap and reference features
 - `quality_scorer.py` - Quality score in 0-1
 - `design.py` - Colours, fonts and chart style shared by every figure and report
@@ -95,7 +98,7 @@ Each command (`stats`, `plot`, `map`, `check`, `fill`, `evaluate`,
 - End-to-end command runs on the fixture dataset (`tests/conftest.py`)
 - Regression tests per audit phase (`tests/test_phase*.py`)
 
-## 🎯 Contribution Areas
+## Contribution Areas
 
 We welcome contributions in:
 - **New statistical methods** for oligo evaluation
@@ -105,7 +108,7 @@ We welcome contributions in:
 - **Documentation improvements** and examples
 - **Bug fixes** and code quality improvements
 
-## 📋 Pull Request Process
+## Pull Request Process
 
 1. **Update documentation** for any user-facing changes
 2. **Add or update tests** to maintain coverage
@@ -142,9 +145,9 @@ Brief description of changes
 - [ ] Backward compatibility maintained
 ```
 
-## ❓ Questions?
+## Questions?
 
 - Open an issue for questions about contributing
 - Email: andreas.sjodin@gmail.com
 
-Thank you for contributing to baitUtils! 🧬
+Thank you for contributing to baitUtils!

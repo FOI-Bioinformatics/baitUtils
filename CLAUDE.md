@@ -14,27 +14,27 @@ The project follows a modular, well-factored architecture with clear separation 
 - **`__main__.py`**: CLI dispatcher using argparse subcommands
 
 ### Commands and Their Modules
-- **`stats`** → `sequence_statistics.py` + `sequence_analysis.py` - Sequence statistics calculation
-- **`plot`** → `statistical_plots.py` + `plotting_utils.py` - Statistical visualization generation  
-- **`map`** → `sequence_mapping.py` + `mapping_utils.py` - Sequence mapping against references
-- **`check`** → `coverage_evaluation.py` + `coverage_analysis.py` - Coverage evaluation and gap analysis
-- **`fill`** → `gap_filling.py` + `gap_filling_algorithm.py` + `coverage_analysis.py` - Multi-pass gap filling
-- **`evaluate`** → `evaluate.py` + supporting modules - Comprehensive oligo set evaluation
-- **`compare`** → `compare.py` + comparative analysis modules - Multi-set comparison
+- **`stats`** -> `sequence_statistics.py` + `sequence_analysis.py` - Sequence statistics calculation
+- **`plot`** -> `statistical_plots.py` + `plotting_utils.py` - Statistical visualization generation  
+- **`map`** -> `sequence_mapping.py` + `mapping_utils.py` - Sequence mapping against references
+- **`check`** -> `coverage_evaluation.py` + `coverage_analysis.py` - Coverage evaluation and gap analysis
+- **`fill`** -> `gap_filling.py` + `gap_filling_algorithm.py` + `coverage_analysis.py` - Marginal-gain bait selection
+- **`evaluate`** -> `evaluate.py` + supporting modules - Comprehensive oligo set evaluation
+- **`compare`** -> `compare.py` + comparative analysis modules - Multi-set comparison
 
 ### Core Utilities
 - **`sequence_analysis.py`**: Core sequence analysis functions (GC content, Tm, MFE, entropy, complexity)
-- **`coverage_analysis.py`**: hits to BED blocks (via the parser in `mapping_utils.py`), bedtools coverage, uncovered regions, N-split FASTA export for `check` and `fill`
+- **`coverage_analysis.py`**: steps shared by `check` and `fill`: hit filtering, forced-oligo reading, uncovered-region writing, FASTA export with N-splitting, the output writer and the deprecated no-op options
+- **`coverage_engine.py`**: numpy coverage engine used by every coverage command: the one reference loader (`read_reference`), hit-to-mapping conversion, depth arrays, uncovered intervals, run-length depth
 - **`plotting_utils.py`**: Comprehensive plotting utilities with multiple chart types
 - **`mapping_utils.py`**: pblat and minimap2 runners, the single alignment parser (`PSLHit`, `parse_psl`, `parse_paf`, `parse_alignments`, BLAT identity) and the per-bait hit table
 - **`sequence_features.py`**: vectorized sequence features (GC, entropy, homopolymers, duplicated k-mers, window features and window coverage)
-- **`bedtools_support.py`**: dependency check for the commands that need pybedtools and bedtools
 - **`json_export.py`**: JSON writer, tool version record and argument record used by evaluate and compare
 - **`config.py`**: JSON configuration file applied as argparse defaults (`--config` anywhere on the command line)
 - **`cli_utils.py`**: `add_argument` with hidden aliases for the pre-0.6 option spellings, the shared logging options, argparse value types
 - **`logging_utils.py`**: single logging configuration; the dispatcher configures it, command modules call `ensure_logging`
 - **`templates/`**: CSS and JavaScript for the HTML reports
-- **`gap_filling_algorithm.py`**: Multi-pass greedy selection algorithms
+- **`gap_filling_algorithm.py`**: Marginal-gain selection (`select_baits`): lazy greedy over baits, gain counted on every locus
 
 ### Advanced Analysis Modules
 - **`quality_scorer.py`**: Quality score in 0-1 with documented weights, targets and thresholds
@@ -56,9 +56,9 @@ The project follows a modular, well-factored architecture with clear separation 
 ### Installation and Setup
 Python 3.12 or later (`requires-python = ">=3.12"`; CI runs 3.12 and 3.13).
 ```bash
-# External tools: pblat or minimap2 (map, evaluate, compare), bedtools +
-# pybedtools (check, fill), ViennaRNA (optional, hairpin/dimer energies in stats)
-conda create -n baitutils -c conda-forge -c bioconda python=3.12 pblat minimap2 bedtools pybedtools viennarna
+# External tools: pblat or minimap2 (map, evaluate, compare), ViennaRNA
+# (optional, hairpin/dimer energies in stats); check and fill need none
+conda create -n baitutils -c conda-forge -c bioconda python=3.12 pblat minimap2 viennarna
 conda activate baitutils
 
 # Package in development mode with test and lint tools
@@ -74,8 +74,9 @@ Packaging lives in `pyproject.toml` (`setup.py` is a shim); the version is
 # uses pytest fixtures, so unittest discovery runs only part of it.
 python -m pytest tests/
 
-# Tests that need pblat, bedtools and ViennaRNA skip unless the tools are on PATH
-# conda create -n baitutils-test -c conda-forge -c bioconda python=3.12 pybedtools bedtools pblat minimap2 viennarna
+# Tests that need pblat, minimap2 or ViennaRNA skip unless the tools are on PATH;
+# the genomecov equivalence test also needs the bedtools binary
+# conda create -n baitutils-test -c conda-forge -c bioconda python=3.12 bedtools pblat minimap2 viennarna
 # PATH=$CONDA_PREFIX/bin:$PATH python -m pytest tests/
 
 # Run specific test files
@@ -120,7 +121,7 @@ flake8 baitUtils/ --select=E9,F63,F7,F82
 Each command follows a consistent pattern:
 - `add_arguments(parser)` - defines CLI arguments for the subcommand
 - `main(args)` - entry point that receives parsed arguments
-- Processor classes handle the main logic (e.g., `CoverageEvaluationProcessor`, `GapFillingProcessor`, `SequenceMappingProcessor`)
+- Processor classes or run functions handle the main logic (e.g., `SequenceMappingProcessor`; `run_check` and `run_fill` for `check` and `fill`)
 - Utility classes handle specific functionality
 
 ### Dependencies
@@ -130,7 +131,6 @@ Each command follows a consistent pattern:
 - **Optional external tools**: 
   - ViennaRNA (for hairpin and self-dimer free energies)
   - pblat or minimap2 (for sequence mapping, `--mapper`)
-  - bedtools with pybedtools (for `check` and `fill`)
 
 ### Input/Output Patterns
 - **Primary input**: FASTA/FASTA.GZ files containing sequences
@@ -171,17 +171,19 @@ Sequence mapping workflow:
 
 ### Coverage Analysis (`coverage_analysis.py`, `coverage_evaluation.py`)
 Coverage evaluation system:
-- PSL to BED conversion with filtering
-- Coverage calculation using bedtools integration
+- Alignment filtering and conversion to per-base depth (`coverage_engine.py`)
+- Coverage calculation with the numpy engine shared with `evaluate` and `compare`
 - Uncovered region identification and analysis
 - FASTA export of uncovered regions with N-splitting
 
 ### Gap Filling (`gap_filling_algorithm.py`, `gap_filling.py`)
-Multi-pass optimization system:
-- Greedy selection algorithm with multiple scoring criteria
-- Coverage pattern analysis for difficult regions
-- Spacing constraints for oligo selection
-- Multi-pass iteration with convergence detection
+Marginal-gain selection (`select_baits`):
+- A bait is the unit; choosing it adds depth on every locus it maps to
+- Gain is the number of uncovered depth units a bait closes (own overlapping loci are not counted twice)
+- Lazy greedy picks the largest gain; ties go to the smaller |GC - 0.5| of the first locus, then bait ID
+- Stops when no bait closes at least `--min-contribution` units, when everything is covered, or at `--max-baits`
+- Optional `--spacing-distance` (default 0, no constraint) skips baits permanently
+- Forced baits are always written; `--max-passes`, `--stall-rounds`, `--max-oligos-per-pass` and `--temp-dir` are deprecated no-ops
 
 ## Testing Strategy
 
@@ -198,8 +200,11 @@ The suite runs under pytest (tests/conftest.py provides a small dataset with han
 - `tests/conftest.py` builds the dataset and puts fake `pblat` and `minimap2`
   scripts on PATH that return precomputed hits for the baits in the query FASTA
 - The `run_cli` fixture runs commands end to end through the dispatcher
-- Tests that need bedtools, pblat or ViennaRNA skip when the tool is absent;
-  CI's `external-tools` job runs them in a conda environment
+- Tests that need pblat, minimap2 or ViennaRNA skip when the tool is absent;
+  CI's `external-tools` job runs them in a conda environment, with the
+  bedtools binary for the `bedtools genomecov` equivalence test of the engine
+- CLI tests read log output from stderr with `capsys`; `caplog` does not see
+  it because `ensure_logging` reconfigures the root logger
 - Some older unit tests mock matplotlib's `savefig`; keep `plt.savefig` or
   `Figure.savefig` calls where those tests expect them
 
@@ -276,7 +281,8 @@ baitUtils compare -r reference.fasta -o results/ \
 ### Input Validation
 - argparse value types in `cli_utils.py` (`percent`, `positive_int`, `non_negative_int`)
 - `stats`, `plot`, `evaluate` and `compare` check that their input files exist
-  before starting; `map`, `check` and `fill` fail when the mapper or bedtools reads them
+  before starting; `map` fails when the mapper reads them, `check` and `fill`
+  when they are read (`fill` checks `--baits` and output path collisions first)
 
 ## Performance Considerations
 

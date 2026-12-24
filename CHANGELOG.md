@@ -1,6 +1,77 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
+
+### Changed (coverage engine and fill selection)
+
+The work specified in `docs/superpowers/specs/2026-12-23-baitutils-audit.md`
+(findings S1-S8) and planned in
+`docs/superpowers/plans/2026-12-23-1-coverage-engine-and-fill.md`.
+
+- `fill` selects baits by marginal gain. A bait is the unit; choosing it adds
+  depth on every locus it maps to. The gain is the number of uncovered depth
+  units it closes (overlapping loci of the same bait are not counted twice).
+  A lazy greedy search picks the largest gain, breaking ties by
+  |GC - 0.5| of the first locus (GC over A, C, G and T) and then by bait ID.
+  Selection stops when no bait closes at least `--min-contribution` units,
+  when everything is covered, or at `--max-baits`.
+- The default of `--spacing-distance` changed from 30 to 0. With marginal
+  gain, overlap between baits is already limited, and a non-zero spacing
+  discards baits permanently and can leave coverable bases open.
+- `<output>_mappings.tsv` from `fill` now lists every locus of every
+  selected bait (it listed only the chosen loci before).
+- `check` and `fill` compute depth with the numpy coverage engine
+  (`baitUtils/coverage_engine.py`) instead of bedtools; `evaluate` and
+  `compare` use the same engine. This also resolves N-17, N-19, N-20 (for
+  `check` and `fill`), N-21, N-22 and N-23 of `docs/code_audit_2026-11.md`.
+- `evaluate` and `compare` read the reference FASTA once per run (`compare`
+  read it again for every set).
+- Depth in check and fill is held in memory; a 50 Mb reference with 300k alignments peaked at about 1.3 GB.
+- Hits on references that are absent from the reference FASTA are skipped
+  with a warning (`check` failed with a bedtools error). Blocks are clipped
+  to the reference end.
+- `check` and `fill` exit with status 1 when no alignment is left after the
+  filters, or when no alignment lies on a reference in the FASTA (usually a
+  reference name mismatch).
+- `fill` exits with status 1 if an output path equals an input path or
+  another output path, or if `--baits` does not exist, before it writes
+  anything. `--max-baits` must be a positive integer.
+- Forced baits are kept in the `fill` output as before (N-15); the warning
+  about forced baits that add no coverage also covers those whose hits all
+  lie on references absent from the FASTA.
+
+### Added
+
+- `fill --max-baits` limits the number of selected baits (forced baits not
+  counted).
+- `fill --baits FASTA` writes the selected sequences to `<output>.fasta`.
+- `fill` writes `<output>_selection.tsv` with `rank`, `oligo_id`, `gain` and
+  `forced`.
+
+### Removed
+
+- The pybedtools dependency. `check` and `fill` no longer need bedtools or
+  pybedtools; the module `baitUtils/bedtools_support.py` is deleted.
+- The setup extras `[bedtools]` and `[all]`.
+- Python API: `PSLParser`, `GenomeFileHandler`, `MappingBuilder`,
+  `CoverageCalculator`, `CoverageAnalysisOrchestrator`, `CoverageChecker`,
+  `merge_uncovered_intervals`, `SequenceLoader` and
+  `ForcedOligoHandler.filter_bed_for_forced_oligos` (in `coverage_analysis`),
+  `CoverageEvaluationProcessor` (in `coverage_evaluation`, replaced by
+  `run_check`), `GapFillingProcessor` (in `gap_filling`, replaced by
+  `run_fill`), and `CoveragePatternAnalyzer`, `OligoScorer`,
+  `SpacingConstraintChecker`, `GreedySelector` and `MultiPassSelector` (in
+  `gap_filling_algorithm`, replaced by `select_baits`). `OligoMapping` now
+  lives in `coverage_engine` and is re-exported from `gap_filling_algorithm`.
+  The reference loader `mapping_utils.read_reference_fasta` is
+  `coverage_engine.read_reference`, with the same checks.
+
+### Deprecated
+
+- `fill --max-passes`, `--stall-rounds`, `--max-oligos-per-pass` and
+  `--temp-dir`, and `check --temp-dir` (also in their pre-0.6 spellings),
+  have no effect. Each prints one warning and will be removed in 1.0. The
+  stall rule of the phase 1 fix below (N-14) therefore no longer applies.
 
 ### Changed (second audit, phase 3: compare statistics)
 
