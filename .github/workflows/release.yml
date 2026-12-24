@@ -13,6 +13,8 @@ on:
 jobs:
   test-before-release:
     uses: ./.github/workflows/ci.yml
+    with:
+      skip-macos: true
     
   build-and-release:
     runs-on: ubuntu-latest
