@@ -255,7 +255,7 @@ class CoverageVisualizer:
         ax.set_ylim(0, 112)
         ax.set_yticks([0, 25, 50, 75, 100])
         ax.set_xlabel("Depth d")
-        ax.set_ylabel("Bases with depth ≥ d (%)")
+        ax.set_ylabel("Bases with depth \u2265 d (%)")
         ax.set_title("Cumulative depth")
         style_axes(ax, grid="y")
 

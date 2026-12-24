@@ -132,7 +132,7 @@ def fmt_depth(value: float) -> str:
 def truncate(label: str, width: int = 24) -> str:
     """Shorten a long sequence id for an axis without losing its start."""
     label = str(label)
-    return label if len(label) <= width else label[:width - 1] + "…"
+    return label if len(label) <= width else label[:width - 1] + "\u2026"
 
 
 def bin_coverage(array: Sequence[float], n_bins: int = 600) -> Tuple[np.ndarray, np.ndarray]:

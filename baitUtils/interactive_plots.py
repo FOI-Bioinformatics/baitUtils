@@ -176,21 +176,21 @@ class InteractivePlotter:
             fraction = [100.0 * float(np.mean(values >= d)) for d in depths]
             fig.add_trace(go.Scatter(x=depths, y=fraction, mode="lines", line=dict(color=ACCENT, width=2, shape="hv"),
                                      fill="tozeroy", fillcolor=design.rgba(ACCENT, 0.1), name="Bases",
-                                     hovertemplate="depth ≥ %{x}: %{y:.1f}% of bases<extra></extra>"))
+                                     hovertemplate="depth \u2265 %{x}: %{y:.1f}% of bases<extra></extra>"))
         else:
             dist = self.coverage_stats.get('depth_distribution', {}) or {}
             if dist:
                 thresholds = sorted(dist)
                 fig.add_trace(go.Scatter(x=thresholds, y=[dist[t] for t in thresholds], mode="lines+markers",
                                          line=dict(color=ACCENT, width=2), marker=dict(size=8), name="Bases",
-                                         hovertemplate="depth ≥ %{x}: %{y:.1f}% of bases<extra></extra>"))
+                                         hovertemplate="depth \u2265 %{x}: %{y:.1f}% of bases<extra></extra>"))
         for value, label, color in ((self._min_coverage, "minimum", CHROME["ink_muted"]),
                                     (self._target_coverage, "target", CHROME["ink_secondary"])):
             fig.add_vline(x=value, line=dict(color=color, width=1, dash="dot"),
                           annotation_text=f"{label} {value:g}x", annotation_position="top right",
                           annotation_font=dict(size=11, color=color))
         fig.update_xaxes(title_text="Depth d")
-        fig.update_yaxes(title_text="Bases with depth ≥ d (%)", range=[0, 105])
+        fig.update_yaxes(title_text="Bases with depth \u2265 d (%)", range=[0, 105])
         _layout(fig, "Cumulative depth", 360, showlegend=False)
         return fig
 

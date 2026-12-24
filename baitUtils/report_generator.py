@@ -26,6 +26,8 @@ from baitUtils.interactive_plots import InteractivePlotter
 from baitUtils.quality_scorer import QualityScorer
 from baitUtils.templates import load_template
 
+FOOTER_SEP = " \u00b7 "   # middle dot between the footer items
+
 
 def _e(value) -> str:
     """HTML-escape a value that comes from input files (sequence ids)."""
@@ -41,7 +43,7 @@ PLOTLY_CDN = '<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>'
 def _num(value, fmt: str = "{:,}") -> str:
     """Formatted number, or an en dash when missing."""
     if value is None or (isinstance(value, float) and not np.isfinite(value)):
-        return "–"
+        return "\u2013"
     try:
         return fmt.format(value)
     except (ValueError, TypeError):
@@ -251,14 +253,14 @@ class InteractiveReportGenerator:
                 _num(s.get('coverage_breadth_non_n'), "{:.1f}"), _num(s.get('mean_depth'), "{:.2f}"),
                 _num(s.get('max_depth')), _num(s.get('gaps', 0)),
                 f"{_num(s.get('plus_hits', 0))} / {_num(s.get('minus_hits', 0))}",
-                _e(d.get('difficulty_level', '–')),
+                _e(d.get('difficulty_level', '\u2013')),
             ])
         note = f" The {len(refs)} longest of {len(per_ref)} references are listed." if len(per_ref) > len(refs) else ""
         table = self._table(
             f"Coverage by reference sequence.{note} Gaps are runs below the minimum depth of any length; "
             f"hits are counted on the plus and minus strand.",
             ["Reference", "Length (bp)", "GC (%)", "N bases", "Breadth (%)", "Breadth, non-N (%)", "Mean depth",
-             "Max depth", "Gaps", "Hits + / −", "Difficulty"],
+             "Max depth", "Gaps", "Hits + / \u2212", "Difficulty"],
             rows, numeric={1, 2, 3, 4, 5, 6, 7, 8, 9}, css="compact")
         self._section("references", "Per-reference results", table)
 
@@ -339,7 +341,7 @@ class InteractiveReportGenerator:
             for target in ('breadth', 'mean_depth'):
                 rho = entry.get(f'rho_{target}', float('nan'))
                 p = entry.get(f'p_{target}', float('nan'))
-                cells += ["–", "–"] if rho != rho else [f"{rho:+.3f}", f"{p:.3g}"]
+                cells += ["\u2013", "\u2013"] if rho != rho else [f"{rho:+.3f}", f"{p:.3g}"]
             rows.append(cells)
         table = self._table(
             f"Spearman rank correlation between window features and coverage over {corr.get('windows', 0):,} windows of "
@@ -487,7 +489,7 @@ otherwise Poor.</p>
   </nav>
   <main class="report">
     {''.join(self.html_components)}
-    <footer class="report-footer">Generated {datetime.now().strftime('%Y-%m-%d %H:%M')} with {' · '.join(footer_bits)}.{command_html}</footer>
+    <footer class="report-footer">Generated {datetime.now().strftime('%Y-%m-%d %H:%M')} with {FOOTER_SEP.join(footer_bits)}.{command_html}</footer>
   </main>
 </div>
 <script>{self._get_js_scripts()}</script>

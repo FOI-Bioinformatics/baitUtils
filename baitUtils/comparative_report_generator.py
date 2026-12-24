@@ -35,6 +35,7 @@ def _e(value) -> str:
 IMAGE_TYPES = {'.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}
 SMALL_N = 5   # below this many paired observations a test is reported with a caveat
 PLOTLY_CDN = '<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>'
+FOOTER_SEP = " \u00b7 "   # middle dot between the footer items
 
 
 class BestValue(str):
@@ -213,7 +214,7 @@ class ComparativeReportGenerator:
         command = self.metadata.get('command')
         command_html = f"<br><code>{_e(command)}</code>" if command else ""
         return (f'<footer class="report-footer">Generated {datetime.now().strftime("%Y-%m-%d %H:%M")} with '
-                f'{" · ".join(bits)}.{command_html}</footer>')
+                f'{FOOTER_SEP.join(bits)}.{command_html}</footer>')
 
     def _get_html_footer(self) -> str:
         return f"</div>\n<script>{load_template('report.js')}</script>\n</body>\n</html>\n"
@@ -230,9 +231,9 @@ class ComparativeReportGenerator:
             ("Sets compared", f"{len(sets)}", ""),
             ("Best quality score", f"{best.quality_score.overall_score:.2f}<small> / 1</small>",
              f"{self._set_label(best.name)} {design.status_badge(best.quality_score.category.value)}"),
-            ("Coverage breadth", f"{min(breadths):.1f}<small>%</small> – {max(breadths):.1f}<small>%</small>", "range across sets"),
-            ("Gaps", f"{min(gaps):,} – {max(gaps):,}", "range across sets"),
-            ("Mapping efficiency", f"{min(effs):.1f}<small>%</small> – {max(effs):.1f}<small>%</small>", "range across sets"),
+            ("Coverage breadth", f"{min(breadths):.1f}<small>%</small> \u2013 {max(breadths):.1f}<small>%</small>", "range across sets"),
+            ("Gaps", f"{min(gaps):,} \u2013 {max(gaps):,}", "range across sets"),
+            ("Mapping efficiency", f"{min(effs):.1f}<small>%</small> \u2013 {max(effs):.1f}<small>%</small>", "range across sets"),
         ]
         tiles_html = "".join(
             f'<div class="kpi"><div class="label">{label}</div><div class="value">{value}</div><div class="sub">{sub}</div></div>'
@@ -298,7 +299,7 @@ class ComparativeReportGenerator:
         pairwise = self.analyzer.calculate_pairwise_comparisons()
         if not pairwise:
             return ""
-        rows = [[f"{self._set_label(a)} − {self._set_label(b)}", f"{m.coverage_breadth_diff:+.1f}", f"{m.mean_depth_diff:+.2f}",
+        rows = [[f"{self._set_label(a)} \u2212 {self._set_label(b)}", f"{m.coverage_breadth_diff:+.1f}", f"{m.mean_depth_diff:+.2f}",
                  f"{m.gap_count_diff:+d}", f"{m.quality_score_diff:+.2f}", f"{m.mapping_efficiency_diff:+.1f}"]
                 for (a, b), m in pairwise.items()]
         table = self._table("Pairwise differences (first set minus second).",
@@ -349,9 +350,9 @@ class ComparativeReportGenerator:
     @staticmethod
     def _test_row(title: str, test) -> List[str]:
         if not test.applicable:
-            return [_e(title), _e(test.test_name), f"{test.n}", "–", "–", "–", "–", "n/a", _e(test.interpretation)]
-        effect = "–" if test.effect_size != test.effect_size else f"{test.effect_size:.3f}"
-        adjusted = "–" if test.p_adjusted is None else f"{test.p_adjusted:.4f}"
+            return [_e(title), _e(test.test_name), f"{test.n}", "\u2013", "\u2013", "\u2013", "\u2013", "n/a", _e(test.interpretation)]
+        effect = "\u2013" if test.effect_size != test.effect_size else f"{test.effect_size:.3f}"
+        adjusted = "\u2013" if test.p_adjusted is None else f"{test.p_adjusted:.4f}"
         return [_e(title), f"{_e(test.test_name)}", f"{test.n}", f"{test.statistic:.3f}", f"{test.p_value:.4f}", adjusted,
                 effect, _e(test.significance_level), _e(test.interpretation)]
 
