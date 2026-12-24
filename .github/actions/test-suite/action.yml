@@ -1,0 +1,67 @@
+name: Test suite
+description: Install baitUtils with test tools, lint, check imports and CLI help, run pytest
+
+inputs:
+  python-version:
+    description: Python version to set up
+    required: true
+
+runs:
+  using: composite
+  steps:
+  - name: Set up Python ${{ inputs.python-version }}
+    uses: actions/setup-python@v5
+    with:
+      python-version: ${{ inputs.python-version }}
+
+  - name: Cache pip dependencies
+    uses: actions/cache@v4
+    with:
+      path: ~/.cache/pip
+      key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt', '**/pyproject.toml') }}
+      restore-keys: |
+        ${{ runner.os }}-pip-
+
+  - name: Install Python dependencies
+    shell: bash
+    run: |
+      python -m pip install --upgrade pip setuptools wheel
+      pip install -e .
+      pip install pytest pytest-cov coverage flake8 ruff
+
+  - name: Lint with ruff
+    shell: bash
+    run: |
+      # Syntax errors, undefined names, unused imports and variables fail the build
+      ruff check baitUtils/ --select=E9,F63,F7,F82,F401,F811,F841 --output-format=full
+      # Everything else is reported only
+      ruff check baitUtils/ --exit-zero --statistics
+
+  - name: Lint with flake8
+    shell: bash
+    run: |
+      # Stop the build if there are Python syntax errors or undefined names
+      flake8 baitUtils/ --count --select=E9,F63,F7,F82 --show-source --statistics
+      # Exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
+      flake8 baitUtils/ --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
+  - name: Test import functionality
+    shell: bash
+    run: |
+      python -c "import baitUtils; print('[OK] Main package imports successfully')"
+      python -c "from baitUtils.sequence_analysis import SequenceAnalyzer; print('[OK] Core modules import successfully')"
+      python -c "from baitUtils.sequence_statistics import SequenceStatsCalculator; print('[OK] Statistics modules import successfully')"
+      python -c "from baitUtils.plotting_utils import StatisticalPlotter; print('[OK] Plotting modules import successfully')"
+
+  - name: Test CLI help commands
+    shell: bash
+    run: |
+      python -m baitUtils --help
+      for cmd in stats plot map check fill evaluate compare; do
+        python -m baitUtils "$cmd" --help
+      done
+
+  - name: Run test suite
+    shell: bash
+    run: |
+      pytest tests/ -v --tb=short
