@@ -122,9 +122,6 @@ class TestMapperCli:
         assert data["gap_analysis"]["total_gaps"] == 1
 
     def test_check_accepts_paf(self, dataset, tmp_path, run_cli, monkeypatch):
-        pytest.importorskip("pybedtools")
-        if shutil.which("bedtools") is None:
-            pytest.skip("requires bedtools")
         monkeypatch.chdir(tmp_path)
         uncovered = tmp_path / "unc.tsv"
         run_cli(["check", "--alignments", dataset["paf"], "--reference", dataset["reference"],

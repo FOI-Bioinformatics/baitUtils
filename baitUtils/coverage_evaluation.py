@@ -3,76 +3,64 @@
 """
 coverage_evaluation.py
 
-Main command for evaluating oligo coverage and reporting uncovered regions.
-Refactored from check.py for better organization and maintainability.
+The check command: depth of an oligo set from its alignments with the numpy
+coverage engine, and the uncovered regions.
 """
 
 import argparse
 import logging
 import sys
-import tempfile
 from pathlib import Path
 
 from baitUtils._version import __version__
-from baitUtils.cli_utils import (add_argument, add_logging_arguments, logging_kwargs, percent, positive_float,
-                                 positive_int, non_negative_int)
+from baitUtils.cli_utils import (InputError, add_argument, add_logging_arguments, logging_kwargs, percent,
+                                 positive_float, positive_int, non_negative_int)
 from baitUtils.logging_utils import ensure_logging
-from baitUtils.bedtools_support import require_bedtools
-from baitUtils.coverage_analysis import CoverageChecker, PSLParser, ForcedOligoHandler
+from baitUtils.coverage_analysis import (
+    DEPRECATED_HELP,
+    ForcedOligoHandler,
+    build_mappings,
+    load_filtered_hits,
+    shown_ids,
+    warn_deprecated_options,
+    write_coverage_outputs,
+)
+from baitUtils.coverage_engine import depth_arrays, read_reference, uncovered_regions
 
 
-class CoverageEvaluationProcessor:
-    """Processes coverage evaluation commands with all options."""
-    
-    def __init__(self):
-        """Initialize coverage evaluation processor."""
-        self.coverage_checker = CoverageChecker()
-        self.psl_converter = PSLParser()
-        self.forced_filter = ForcedOligoHandler()
-    
-    def process_command(self, args) -> None:
-        """
-        Process the coverage evaluation command with given arguments.
-        
-        Args:
-            args: Parsed command-line arguments
-        """
-        # Set up logging
-        ensure_logging(**logging_kwargs(args))
-        require_bedtools()
+def run_check(args) -> None:
+    """Evaluate coverage with the numpy engine and write the requested outputs."""
+    ensure_logging(**logging_kwargs(args))
+    warn_deprecated_options(args)
 
-        import pybedtools
-        forced_oligos = self.forced_filter.read_forced_oligos(args.forced_oligos)
-        
-        if args.temp_dir:
-            Path(args.temp_dir).mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="baitUtils_check_", dir=args.temp_dir) as tmp:
-            work_dir = Path(tmp)
-            previous_tempdir = tempfile.tempdir
-            pybedtools.set_tempdir(str(work_dir))  # sets tempfile.tempdir globally
-            try:
-                bed = self.psl_converter.parse_psl_to_bed(
-                    args.alignments, args.min_length, args.min_identity, work_dir, "temp_check.bed",
-                    strand=args.strand
-                )
-                if bed.count() == 0:
-                    logging.error("No intervals found in PSL after filtering. Exiting.")
-                    sys.exit(1)
-                
-                self.coverage_checker.check_coverage(
-                    bed,
-                    forced_oligos,
-                    args.min_coverage,
-                    args.coverage_out,
-                    args.longest_uncovered_out,
-                    work_dir,
-                    args.uncovered_length_cutoff,
-                    args
-                )
-            finally:
-                pybedtools.cleanup(remove_all=True)
-                tempfile.tempdir = previous_tempdir
-    
+    reference = read_reference(args.reference)
+    lengths = {ref: len(seq) for ref, seq in reference.items()}
+    logging.info(f"Loaded {len(reference)} reference sequences")
+
+    hits = load_filtered_hits(args)
+
+    forced = ForcedOligoHandler.read_forced_oligos(args.forced_oligos)
+    if forced:
+        missing = ForcedOligoHandler.without_hits(forced, hits)
+        if len(missing) == len(forced):
+            raise InputError("No forced oligos matched the mapped oligos: none of the "
+                             f"{len(forced)} forced oligo(s) has a hit passing the filters")
+        if missing:
+            logging.warning(f"{len(missing)} forced oligo(s) have no hit passing the filters: "
+                            f"{shown_ids(missing)}")
+        hits = [h for h in hits if h.q_name in forced]
+
+    mappings = build_mappings(hits, lengths, args.reference)
+    depth = depth_arrays((m for maps in mappings.values() for m in maps), lengths)
+    regions, total_uncovered = uncovered_regions(depth, args.min_coverage)
+
+    total_bases = sum(lengths.values())
+    if total_bases > 0:
+        logging.info(f"Total bases: {total_bases:,}")
+        logging.info(f"Bases under min coverage: {total_uncovered:,} "
+                     f"({total_uncovered / total_bases * 100:.1f}%)")
+
+    write_coverage_outputs(args, depth, regions, reference)
 
 
 def add_coverage_arguments(parser: argparse.ArgumentParser, min_coverage_help: str) -> None:
@@ -120,9 +108,9 @@ def add_coverage_arguments(parser: argparse.ArgumentParser, min_coverage_help: s
                  aliases=("--min_oligo_length",),
                  help="Minimum piece length after N-splitting (default: 120)")
     
-    # System parameters
+    # Deprecated
     add_argument(parser, "--temp-dir", dest="temp_dir", type=Path, aliases=("--temp_dir",),
-                 help="Parent directory for the run's temporary directory (default: system temp)")
+                 help=DEPRECATED_HELP)
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -133,9 +121,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def main(args) -> None:
     """Main function for coverage evaluation command."""
-    processor = CoverageEvaluationProcessor()
     try:
-        processor.process_command(args)
+        run_check(args)
+    except InputError:
+        raise  # reported as one line by the dispatcher
     except Exception as e:
         logging.error(f"Coverage evaluation failed: {e}")
         sys.exit(1)

@@ -248,7 +248,6 @@ class TestReferenceRecords:
         assert set(stats["per_reference"]) == {"chrA", "chrB"}
         assert stats["reference_length"] == 5000
 
-    @pytest.mark.skipif(not _has_bedtools(), reason="requires pybedtools and bedtools")
     def test_empty_record_does_not_stop_check(self, dataset, tmp_path, run_cli, capsys):
         reference = tmp_path / "ref.fa"
         reference.write_text(">chrEmpty\n" + dataset["reference"].read_text())

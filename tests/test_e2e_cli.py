@@ -2,11 +2,13 @@
 End-to-end tests that drive every subcommand through the CLI dispatcher.
 
 pblat is replaced by a shell script that writes the fixture PSL, so these
-tests exercise the real subprocess seam without the external tool. check and
-fill require pybedtools and the bedtools binary and are skipped otherwise.
+tests exercise the real subprocess seam without the external tool. check
+runs without bedtools; fill requires pybedtools and the bedtools binary and
+is skipped otherwise.
 """
 
 import shutil
+import sys
 
 import pandas as pd
 import pytest
@@ -18,6 +20,15 @@ def _has_bedtools() -> bool:
     except ImportError:
         return False
     return shutil.which("bedtools") is not None
+
+
+def _ids(path):
+    return path.read_text().split()
+
+
+def _regions(path):
+    rows = [line.split() for line in path.read_text().splitlines()[1:] if line.strip()]
+    return {(r[0], int(r[1]), int(r[2])) for r in rows}
 
 
 class TestStats:
@@ -133,8 +144,7 @@ class TestCompare:
         assert "Not applicable" in report  # identical sets: paired tests cannot run
 
 
-@pytest.mark.skipif(not _has_bedtools(), reason="requires pybedtools and bedtools")
-class TestCheckAndFill:
+class TestCheck:
     def test_check_reports_hole(self, dataset, tmp_path, run_cli, monkeypatch):
         monkeypatch.chdir(tmp_path)
         uncovered = tmp_path / "uncovered.txt"
@@ -158,6 +168,80 @@ class TestCheckAndFill:
             run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
                      "--strand", "minus", "--longest_uncovered_out", uncovered])
 
+    def test_check_runs_without_bedtools(self, dataset, tmp_path, run_cli, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setitem(sys.modules, "pybedtools", None)  # import fails
+        uncovered = tmp_path / "uncovered.txt"
+        run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                 "--min-coverage", "1", "--longest-uncovered-out", uncovered])
+        regions = _regions(uncovered)
+        assert dataset["expected"]["hole"] in regions
+        assert ("chrA", 2940, 3000) in regions
+        assert ("chrB", 1920, 2000) in regions
+
+    def test_check_coverage_out_rows(self, dataset, tmp_path, run_cli, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        cov = tmp_path / "cov.tsv"
+        run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                 "--coverage-out", cov, "--longest-uncovered-out", tmp_path / "u.txt"])
+        lines = cov.read_text().splitlines()
+        assert lines[0] == "Reference\tStart\tEnd\tCoverage"
+        rows = [line.split("\t") for line in lines[1:]]
+        assert rows[0][:2] == ["chrA", "0"]
+        assert all(r[3].isdigit() for r in rows)
+        for ref, length in (("chrA", 3000), ("chrB", 2000)):
+            assert sum(int(r[2]) - int(r[1]) for r in rows if r[0] == ref) == length
+
+    def test_check_all_hits_filtered_exits(self, dataset, tmp_path, run_cli, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(SystemExit) as exc:
+            run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                     "--min-length", "1000", "--longest-uncovered-out", tmp_path / "u.txt"])
+        assert exc.value.code == 1
+        err = capsys.readouterr().err
+        assert "No alignments left after filtering (min identity 90, min length 1000" in err
+        assert "Traceback" not in err
+
+    def test_check_forced_partly_missing_warns(self, dataset, tmp_path, run_cli, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        forced = tmp_path / "forced.txt"
+        forced.write_text("A_00\nNOT_THERE\n")
+        run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                 "--forced-oligos", forced, "--longest-uncovered-out", tmp_path / "u.txt"])
+        assert "1 forced oligo(s) have no hit passing the filters: NOT_THERE" in capsys.readouterr().err
+        # only A_00 counts: everything but 0-120 is uncovered
+        assert _regions(tmp_path / "u.txt") == {("chrA", 120, 3000), ("chrB", 0, 2000)}
+
+    def test_check_forced_none_matched_exits(self, dataset, tmp_path, run_cli, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        forced = tmp_path / "forced.txt"
+        forced.write_text("NOT_THERE\n")
+        with pytest.raises(SystemExit) as exc:
+            run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                     "--forced-oligos", forced, "--longest-uncovered-out", tmp_path / "u.txt"])
+        assert exc.value.code == 1
+        assert "No forced oligos matched" in capsys.readouterr().err
+
+    def test_check_uncovered_fasta(self, dataset, tmp_path, run_cli, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        fa, nfa = tmp_path / "unc.fa", tmp_path / "nsplit.fa"
+        run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                 "--min-coverage", "1", "--longest-uncovered-out", tmp_path / "u.txt",
+                 "--uncovered-fasta", fa, "--n-split-fasta", nfa])
+        assert fa.read_text().startswith(">")
+        assert nfa.read_text().startswith(">")
+
+    def test_check_uncovered_fasta_without_n_split(self, dataset, tmp_path, run_cli, monkeypatch):
+        """F-24 stays fixed on the engine: --uncovered-fasta alone writes the FASTA."""
+        monkeypatch.chdir(tmp_path)
+        fa = tmp_path / "unc.fa"
+        run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                 "--uncovered-fasta", fa])
+        assert fa.read_text().count(">") == 3
+
+
+@pytest.mark.skipif(not _has_bedtools(), reason="requires pybedtools and bedtools")
+class TestFill:
     def test_fill_selects_oligos(self, dataset, tmp_path, run_cli, monkeypatch):
         monkeypatch.chdir(tmp_path)
         selected = tmp_path / "selected.txt"
@@ -171,13 +255,3 @@ class TestCheckAndFill:
         assert set(mappings["oligo_id"]) == set(selected.read_text().split())
         # No temporary files are left in the working directory
         assert set(tmp_path.iterdir()) - before == {selected, tmp_path / "selected_mappings.tsv"}
-
-
-class TestMissingDependencies:
-    @pytest.mark.skipif(_has_bedtools(), reason="only meaningful without pybedtools")
-    def test_check_without_bedtools_exits_with_message(self, dataset, tmp_path, run_cli, capsys, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        with pytest.raises(SystemExit) as exc:
-            run_cli(["check", "--psl", dataset["psl"], "--reference", dataset["reference"]])
-        assert exc.value.code != 0
-        assert "bedtools" in str(exc.value.code).lower()
