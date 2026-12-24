@@ -7,6 +7,11 @@ on:
     branches: [ main, develop ]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      skip-macos:
+        description: Leave out the macOS tests (used by the release workflow)
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -48,6 +53,9 @@ jobs:
         fail_ci_if_error: false
 
   test-macos:
+    # Left out when the release workflow calls this file: hosted macOS runners
+    # are often unavailable, and macOS is tested on every push and pull request
+    if: ${{ !inputs.skip-macos }}
     runs-on: macos-latest
     strategy:
       fail-fast: false

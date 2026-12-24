@@ -110,7 +110,8 @@ flake8 baitUtils/ --select=E9,F63,F7,F82
 1. Set `__version__` in `baitUtils/_version.py` and date the CHANGELOG section.
 2. Merge to `main`, then either push a `v<version>` tag or run the Release
    workflow manually on `main` with `version: v<version>`.
-3. The workflow checks that the tag matches `_version.py`, runs CI, builds
+3. The workflow checks that the tag matches `_version.py`, runs CI without
+   the macOS jobs (macOS is tested on every push and pull request), builds
    the sdist and wheel and creates a **draft** GitHub release with them; a
    maintainer publishes it (publishing creates the tag for a manual run).
    The package is not on PyPI.
