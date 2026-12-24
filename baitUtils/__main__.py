@@ -25,7 +25,7 @@ COMMANDS = (
     ("plot", "Generate statistical plots from sequence data", plot_add_args, plot_main),
     ("map", "Map sequences against reference genomes", map_add_args, map_main),
     ("check", "Evaluate oligo coverage and report gaps", check_add_args, check_main),
-    ("fill", "Multi-pass gap filling to maximize coverage", fill_add_args, fill_main),
+    ("fill", "Select baits that close coverage gaps, by marginal gain", fill_add_args, fill_main),
     ("evaluate", "Comprehensive oligo set coverage evaluation", evaluate_add_args, evaluate_main),
     ("compare", "Comparative analysis of multiple oligo sets", compare_add_args, compare_main),
 )

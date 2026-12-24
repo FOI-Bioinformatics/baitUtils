@@ -15,10 +15,7 @@ import pytest
 from baitUtils.coverage_stats import CoverageAnalyzer
 from baitUtils.gap_analysis import GapAnalyzer
 from baitUtils.reference_analyzer import ReferenceAnalyzer
-from baitUtils.gap_filling_algorithm import (
-    OligoMapping, OligoScorer, SpacingConstraintChecker, GreedySelector, MultiPassSelector,
-    CoveragePatternAnalyzer,
-)
+from baitUtils.gap_filling_algorithm import OligoMapping, select_baits
 
 
 # ------------------------------------------------------------ coverage_stats
@@ -174,86 +171,58 @@ def _mapping(oligo, ref, start, end, hit="0"):
     return OligoMapping(oligo, ref, start, end, hit_id=hit)
 
 
-def _coverage_calculator(ref_lengths):
-    """Pure-Python stand-in for the bedtools-based calculator used by fill."""
-    def calculate(selected, all_mappings, min_coverage):
-        uncovered = {}
-        total = 0
-        for ref, length in ref_lengths.items():
-            depth = np.zeros(length, dtype=int)
-            for m in all_mappings.get(ref, []):
-                if m.key in selected:
-                    for s, e in m.blocks:
-                        depth[s:e] += 1
-            below = depth < min_coverage
-            runs = []
-            pos = 0
-            while pos < length:
-                if below[pos]:
-                    start = pos
-                    while pos < length and below[pos]:
-                        pos += 1
-                    runs.append((start, pos))
-                    total += pos - start
-                else:
-                    pos += 1
-            if runs:
-                uncovered[ref] = runs
-        return uncovered, total
-    return calculate
-
-
 class TestGapFillingAlgorithm:
+    """
+    The multi-pass classes (scorer, spacing checker, difficulty analysis,
+    greedy and multi-pass selectors) were replaced in 0.7.0 by select_baits;
+    these tests check the same properties on it.
+    """
+
     def test_spacing_constraint(self):
-        positions = {"chr": [(0, 120), (300, 420)]}
-        checker = SpacingConstraintChecker()
-        assert checker.can_select_oligo(positions, _mapping("x", "chr", 150, 270), 30)
-        assert not checker.can_select_oligo(positions, _mapping("x", "chr", 20, 140), 30)
-        assert not checker.can_select_oligo(positions, _mapping("x", "chr", 290, 410), 30)
-        assert checker.can_select_oligo({}, _mapping("x", "chr", 0, 120), 30)
+        mappings = {"chr": [_mapping("a", "chr", 0, 120), _mapping("x", "chr", 150, 270),
+                            _mapping("y", "chr", 20, 140), _mapping("z", "chr", 300, 420),
+                            _mapping("w", "chr", 290, 410)]}
+        r = select_baits(mappings, {"chr": 500}, spacing=30, forced=["a", "z"])
+        assert "x" in r.selected                 # 150 is 150 and 150 bp from 0 and 300
+        assert "y" not in r.selected             # starts 20 bp after a
+        assert "w" not in r.selected             # starts 10 bp before z
 
-    def test_scorer_rewards_overlap_with_uncovered_regions(self):
-        uncovered = {"chr": [(100, 400)]}
-        inside = OligoScorer.score_oligo(_mapping("a", "chr", 150, 270), uncovered, min_contribution=5)
-        edge = OligoScorer.score_oligo(_mapping("b", "chr", 380, 500), uncovered, min_contribution=5)
-        outside = OligoScorer.score_oligo(_mapping("c", "chr", 600, 720), uncovered, min_contribution=5)
-        assert inside > edge > outside == 0.0
-        assert OligoScorer.score_oligo(_mapping("b", "chr", 398, 518), uncovered, min_contribution=5) == 0.0
+    def test_gain_rewards_overlap_with_uncovered_bases(self):
+        lengths = {"chr": 800}
+        forced = {"chr": [_mapping("f1", "chr", 0, 100), _mapping("f2", "chr", 400, 800)]}
 
-    def test_difficulty_is_higher_with_fewer_options(self):
-        uncovered = {"chr": [(0, 100), (500, 600)]}
-        mappings = {"chr": [_mapping("a", "chr", 0, 120), _mapping("b", "chr", 10, 130), _mapping("c", "chr", 500, 620)]}
-        scores = CoveragePatternAnalyzer.analyze_coverage_patterns(uncovered, mappings)
-        assert scores["chr:500-600"] > scores["chr:0-100"]
+        def gain(m):
+            maps = {"chr": forced["chr"] + [m]}
+            return select_baits(maps, lengths, forced=["f1", "f2"], min_contribution=0).gains.get(m.oligo_id, 0)
 
-    def test_multi_pass_selection_closes_the_gaps(self):
+        inside = gain(_mapping("a", "chr", 150, 270))   # 120 uncovered bases
+        edge = gain(_mapping("b", "chr", 380, 500))     # 20 uncovered bases
+        outside = gain(_mapping("c", "chr", 600, 720))  # none
+        assert (inside, edge, outside) == (120, 20, 0)
+        r = select_baits({"chr": forced["chr"] + [_mapping("b", "chr", 398, 518)]}, lengths,
+                         forced=["f1", "f2"], min_contribution=5)
+        assert "b" not in r.selected             # 2 uncovered bases < min_contribution
+
+    def test_selection_closes_the_gaps(self):
         length = 1000
         mappings = {"chr": [_mapping(f"o{i}", "chr", s, s + 120) for i, s in enumerate(range(0, 900, 100))]}
-        selector = MultiPassSelector()
-        selected = selector.multi_pass_selection(
-            mappings, forced_oligos=set(), coverage_calculator=_coverage_calculator({"chr": length}),
-            min_coverage=1, spacing_distance=30, min_contribution=5, max_passes=10)
-        uncovered, total = _coverage_calculator({"chr": length})(selected, mappings, 1)
+        r = select_baits(mappings, {"chr": length}, min_coverage=1, spacing=30, min_contribution=5)
         # every base before the last oligo's end is covered; only the tail after 920 remains
-        assert total == length - 920
-        assert uncovered == {"chr": [(920, 1000)]}
-        assert {k[0] for k in selected} == {f"o{i}" for i in range(9)}
+        assert r.uncovered_bases == length - 920
+        assert r.depth["chr"][:920].min() == 1 and r.depth["chr"][920:].max() == 0
+        assert set(r.selected) == {f"o{i}" for i in range(9)}
 
     def test_forced_oligos_are_selected_first_and_spacing_is_respected(self):
         mappings = {"chr": [_mapping("a", "chr", 0, 120), _mapping("b", "chr", 10, 130), _mapping("c", "chr", 300, 420)]}
-        selector = MultiPassSelector()
-        selected = selector.multi_pass_selection(
-            mappings, forced_oligos={"b"}, coverage_calculator=_coverage_calculator({"chr": 500}),
-            min_coverage=1, spacing_distance=30, min_contribution=5, max_passes=5)
-        names = {k[0] for k in selected}
-        assert "b" in names and "c" in names
-        assert "a" not in names          # starts within 30 bp of the forced oligo b
+        r = select_baits(mappings, {"chr": 500}, forced={"b"}, min_coverage=1, spacing=30,
+                         min_contribution=5)
+        assert r.selected[0] == "b" and "c" in r.selected
+        assert "a" not in r.selected             # starts within 30 bp of the forced oligo b
 
-    def test_single_pass_respects_max_oligos_per_pass(self):
+    def test_max_baits_limits_the_selection(self):
         mappings = {"chr": [_mapping(f"o{i}", "chr", s, s + 120) for i, s in enumerate(range(0, 900, 200))]}
-        uncovered = {"chr": [(0, 1000)]}
-        chosen = GreedySelector().single_pass_greedy(mappings, uncovered, set(), 30, 5, max_oligos_per_pass=2)
-        assert len(chosen) == 2
+        r = select_baits(mappings, {"chr": 1000}, spacing=30, min_contribution=5, max_baits=2)
+        assert len(r.selected) == 2 and r.stop_reason == "budget"
 
 
 # --------------------------------------------------------------------- plot

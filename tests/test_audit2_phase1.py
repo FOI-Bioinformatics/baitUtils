@@ -148,56 +148,31 @@ class TestEmptyMapperOutput:
 
 # ---------------------------------------------------------- N-14 to N-16
 
-def _has_bedtools() -> bool:
-    import shutil
-    try:
-        import pybedtools  # noqa: F401
-    except ImportError:
-        return False
-    return shutil.which("bedtools") is not None
-
-
 class TestFillStopping:
-    def _selector_run(self, totals, regions, stall_rounds=3, max_passes=20):
-        """Run the multi-pass loop with a scripted coverage calculator."""
-        from baitUtils.gap_filling_algorithm import MultiPassSelector, OligoMapping
-        mappings = {'chrA': [OligoMapping(f'b{i}', 'chrA', i * 200, i * 200 + 120) for i in range(30)]}
-        calls = []
-
-        def coverage(selected, all_mappings, min_coverage):
-            i = min(len(calls), len(totals) - 1)
-            calls.append(i)
-            # one 50 bp region at the start of each of the first regions[i] baits,
-            # so unselected candidates never run out
-            return {'chrA': [(200 * j, 200 * j + 50) for j in range(regions[i])]}, totals[i]
-
-        selector = MultiPassSelector()
-        selector.multi_pass_selection(mappings, set(), coverage, 1.0, 0, 1, max_passes,
-                                      max_oligos_per_pass=1, stall_rounds=stall_rounds)
-        return len(calls)
+    """
+    N-14 and N-16 on the marginal-gain selection that replaced the multi-pass
+    loop in 0.7.0. The stall counter (--stall-rounds) no longer exists; the
+    selection stops only when no bait closes at least --min-contribution
+    uncovered depth units, when every base is covered, or at --max-baits.
+    """
 
     def test_splitting_gaps_is_progress(self):
-        """N-14: more uncovered regions with fewer uncovered bases counted as a stall."""
-        totals = [5000, 4400, 3800, 3200, 2600, 2000, 1400]
-        regions = [2, 6, 10, 10, 12, 12, 12]
-        # seven passes with fewer bases each, then three without: ten coverage calls.
-        # The region-count rule stopped at the fourth call (10 regions, as before).
-        assert self._selector_run(totals, regions) == 10
-
-    def test_stops_after_stall_rounds_without_fewer_bases(self):
-        totals = [5000, 4000, 4000, 4000, 4000, 4000]
-        regions = [10, 10, 10, 10, 10, 10]
-        # 5000, 4000, then three passes without fewer bases: stop on the third
-        assert self._selector_run(totals, regions, stall_rounds=3) == 5
+        """N-14: filling the middle of a gap splits it; selection must go on."""
+        from baitUtils.gap_filling_algorithm import select_baits, OligoMapping
+        # one 5000 bp gap, baits every 200 bp: the first picks split the gap into many
+        mappings = {'chrA': [OligoMapping(f'b{i:02d}', 'chrA', i * 200, i * 200 + 120) for i in range(25)]}
+        r = select_baits(mappings, {'chrA': 5000}, min_contribution=1)
+        assert len(r.selected) == 25
+        assert r.uncovered_bases == 5000 - 25 * 120 and r.stop_reason == "no_gain"
 
     def test_zero_overlap_scores_zero_with_min_contribution_zero(self):
-        """N-16: log2(0) raised 'math domain error'."""
-        from baitUtils.gap_filling_algorithm import OligoScorer, OligoMapping
-        assert OligoScorer.score_oligo(OligoMapping('S', 'chrB', 5, 125), {'chrB': [(300, 310)]}, 0) == 0.0
-        assert OligoScorer.score_oligo(OligoMapping('S', 'chrB', 5, 125), {'chrB': [(100, 110)]}, 0) > 0
+        """N-16: log2(0) raised 'math domain error'; a bait closing nothing is never chosen."""
+        from baitUtils.gap_filling_algorithm import select_baits, OligoMapping
+        mappings = {'chrB': [OligoMapping('S', 'chrB', 5, 125), OligoMapping('T', 'chrB', 5, 125)]}
+        r = select_baits(mappings, {'chrB': 400}, min_contribution=0)
+        assert r.selected == ['S'] and r.gains == {'S': 120}
 
 
-@pytest.mark.skipif(not _has_bedtools(), reason="requires pybedtools and bedtools")
 class TestFillForcedOligos:
     def test_forced_oligos_without_hit_are_kept_with_a_warning(self, dataset, tmp_path, run_cli, capsys):
         """N-15: forced baits without a passing hit vanished from the output."""
@@ -211,11 +186,14 @@ class TestFillForcedOligos:
         assert "NO_SUCH_BAIT" in capsys.readouterr().err
 
     def test_fill_reaches_the_greedy_optimum_with_small_passes(self, dataset, tmp_path, run_cli, capsys):
-        """N-14 end to end: 5 baits per pass used to stop at 3200 uncovered bases."""
+        """N-14 end to end: 5 baits per pass used to stop at 3200 uncovered bases.
+        The pass options have no effect since 0.7.0 and only warn."""
         out = tmp_path / "sel.txt"
         run_cli(["fill", "--alignments", dataset["psl"], "--reference", dataset["reference"],
                  "--output", out, "--max-oligos-per-pass", "5", "--max-passes", "20"])
-        assert "rounds without improvement" not in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert "rounds without improvement" not in err
+        assert "--max-oligos-per-pass has no effect since 0.7.0" in err
         assert len(out.read_text().split()) > 15
 
 

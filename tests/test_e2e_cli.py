@@ -2,24 +2,31 @@
 End-to-end tests that drive every subcommand through the CLI dispatcher.
 
 pblat is replaced by a shell script that writes the fixture PSL, so these
-tests exercise the real subprocess seam without the external tool. check
-runs without bedtools; fill requires pybedtools and the bedtools binary and
-is skipped otherwise.
+tests exercise the real subprocess seam without the external tool. check and
+fill run without bedtools.
 """
 
+import builtins
 import shutil
-import sys
 
 import pandas as pd
 import pytest
 
 
-def _has_bedtools() -> bool:
-    try:
-        import pybedtools  # noqa: F401
-    except ImportError:
-        return False
-    return shutil.which("bedtools") is not None
+@pytest.fixture
+def no_bedtools(monkeypatch):
+    """Any import of a bedtools wrapper fails and no bedtools binary is found."""
+    real_import = builtins.__import__
+    real_which = shutil.which
+
+    def guarded_import(name, *args, **kwargs):
+        if "bedtools" in name:
+            raise ImportError(f"No module named {name!r}")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    monkeypatch.setattr(shutil, "which",
+                        lambda cmd, *a, **k: None if "bedtools" in str(cmd) else real_which(cmd, *a, **k))
 
 
 def _ids(path):
@@ -168,9 +175,8 @@ class TestCheck:
             run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
                      "--strand", "minus", "--longest_uncovered_out", uncovered])
 
-    def test_check_runs_without_bedtools(self, dataset, tmp_path, run_cli, monkeypatch):
+    def test_check_runs_without_bedtools(self, dataset, tmp_path, run_cli, monkeypatch, no_bedtools):
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setitem(sys.modules, "pybedtools", None)  # import fails
         uncovered = tmp_path / "uncovered.txt"
         run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
                  "--min-coverage", "1", "--longest-uncovered-out", uncovered])
@@ -240,8 +246,13 @@ class TestCheck:
         assert fa.read_text().count(">") == 3
 
 
-@pytest.mark.skipif(not _has_bedtools(), reason="requires pybedtools and bedtools")
 class TestFill:
+    def _fill(self, run_cli, dataset, tmp_path, *extra):
+        sel = tmp_path / "sel.txt"
+        run_cli(["fill", "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                 "--output", sel, *extra])
+        return sel
+
     def test_fill_selects_oligos(self, dataset, tmp_path, run_cli, monkeypatch):
         monkeypatch.chdir(tmp_path)
         selected = tmp_path / "selected.txt"
@@ -254,4 +265,102 @@ class TestFill:
         assert set(mappings.columns) == {"oligo_id", "reference", "start", "end"}
         assert set(mappings["oligo_id"]) == set(selected.read_text().split())
         # No temporary files are left in the working directory
-        assert set(tmp_path.iterdir()) - before == {selected, tmp_path / "selected_mappings.tsv"}
+        assert set(tmp_path.iterdir()) - before == {
+            selected, tmp_path / "selected_mappings.tsv", tmp_path / "selected_selection.tsv"}
+
+    def test_fill_closes_everything_coverable(self, dataset, tmp_path, run_cli):
+        sel = self._fill(run_cli, dataset, tmp_path,
+                         "--longest-uncovered-out", tmp_path / "unc.tsv")
+        assert _regions(tmp_path / "unc.tsv") == {
+            ("chrA", 1080, 1380), ("chrA", 2940, 3000), ("chrB", 1920, 2000)}
+        assert "L_00" not in _ids(sel)  # identity 83 % < 90 %
+        assert len(_ids(sel)) <= 39
+        assert _ids(sel) == sorted(_ids(sel))
+
+    def test_fill_mappings_table_lists_all_loci(self, dataset, tmp_path, run_cli):
+        sel = self._fill(run_cli, dataset, tmp_path)
+        mappings = pd.read_csv(tmp_path / "sel_mappings.tsv", sep="\t")
+        assert list(mappings.columns) == ["oligo_id", "reference", "start", "end"]
+        assert set(mappings["oligo_id"]) == set(_ids(sel))
+
+    def test_fill_writes_selection_table_and_fasta(self, dataset, tmp_path, run_cli):
+        sel = self._fill(run_cli, dataset, tmp_path, "--baits", dataset["baits"])
+        table = pd.read_csv(tmp_path / "sel_selection.tsv", sep="\t")
+        assert list(table.columns) == ["rank", "oligo_id", "gain", "forced"]
+        assert list(table["rank"]) == list(range(1, len(table) + 1))
+        assert set(table["oligo_id"]) == set(_ids(sel))
+        from Bio import SeqIO
+        records = list(SeqIO.parse(str(tmp_path / "sel.fasta"), "fasta"))
+        assert [r.id for r in records] == _ids(sel)
+        for r in records:
+            assert str(r.seq) == dataset["bait_seqs"][r.id]
+
+    def test_fill_no_fasta_without_baits(self, dataset, tmp_path, run_cli):
+        self._fill(run_cli, dataset, tmp_path)
+        assert not (tmp_path / "sel.fasta").exists()
+
+    def test_fill_marks_forced(self, dataset, tmp_path, run_cli):
+        forced = tmp_path / "forced.txt"
+        forced.write_text("A_00\n")
+        self._fill(run_cli, dataset, tmp_path, "--forced-oligos", forced)
+        table = pd.read_csv(tmp_path / "sel_selection.tsv", sep="\t")
+        assert table.iloc[0]["oligo_id"] == "A_00"
+        assert bool(table.iloc[0]["forced"]) is True
+
+    def test_fill_max_baits(self, dataset, tmp_path, run_cli):
+        sel = self._fill(run_cli, dataset, tmp_path, "--max-baits", "5")
+        assert len(_ids(sel)) == 5
+
+    def test_fill_deprecated_options_warn(self, dataset, tmp_path, run_cli, capsys):
+        sel = self._fill(run_cli, dataset, tmp_path, "--max_passes", "3")
+        err = capsys.readouterr().err
+        assert err.count("--max-passes has no effect since 0.7.0 and will be removed in 1.0") == 1
+        assert "--stall-rounds has no effect" not in err
+        assert _ids(sel)
+
+    def test_fill_all_hits_filtered_exits(self, dataset, tmp_path, run_cli, capsys):
+        with pytest.raises(SystemExit) as exc:
+            self._fill(run_cli, dataset, tmp_path, "--min-length", "1000")
+        assert exc.value.code == 1
+        err = capsys.readouterr().err
+        assert "No alignments left after filtering" in err and "Traceback" not in err
+        assert not (tmp_path / "sel.txt").exists()
+
+    def test_fill_forced_partly_missing_warns_and_keeps(self, dataset, tmp_path, run_cli, capsys):
+        """N-15 on the engine: a forced bait without a passing hit stays in the output."""
+        forced = tmp_path / "forced.txt"
+        forced.write_text("A_00\nNOT_THERE\n")
+        sel = self._fill(run_cli, dataset, tmp_path, "--forced-oligos", forced)
+        err = capsys.readouterr().err
+        assert "1 forced oligo(s) have no hit passing the filters" in err and "NOT_THERE" in err
+        assert {"A_00", "NOT_THERE"} <= set(_ids(sel))
+        table = pd.read_csv(tmp_path / "sel_selection.tsv", sep="\t")
+        row = table[table["oligo_id"] == "NOT_THERE"].iloc[0]
+        assert row["gain"] == 0 and bool(row["forced"]) is True
+
+    def test_fill_forced_none_matched_are_kept(self, dataset, tmp_path, run_cli, capsys):
+        """N-15: forced baits are always written, also when none of them has a hit."""
+        forced = tmp_path / "forced.txt"
+        forced.write_text("NOT_THERE\n")
+        sel = self._fill(run_cli, dataset, tmp_path, "--forced-oligos", forced)
+        assert "NOT_THERE" in _ids(sel)
+        assert "NOT_THERE" in capsys.readouterr().err
+
+    def test_fill_uncovered_fasta(self, dataset, tmp_path, run_cli):
+        fa, nfa = tmp_path / "unc.fa", tmp_path / "nsplit.fa"
+        self._fill(run_cli, dataset, tmp_path,
+                   "--uncovered-fasta", fa, "--n-split-fasta", nfa)
+        assert fa.read_text().startswith(">")
+
+    def test_fill_coverage_out(self, dataset, tmp_path, run_cli):
+        cov = tmp_path / "cov.tsv"
+        self._fill(run_cli, dataset, tmp_path, "--coverage-out", cov)
+        lines = cov.read_text().splitlines()
+        assert lines[0] == "Reference\tStart\tEnd\tCoverage"
+        rows = [line.split("\t") for line in lines[1:]]
+        assert sum(int(r[2]) - int(r[1]) for r in rows if r[0] == "chrA") == 3000
+
+    def test_fill_runs_without_bedtools(self, dataset, tmp_path, run_cli, no_bedtools):
+        sel = self._fill(run_cli, dataset, tmp_path)
+        assert _ids(sel)
+        assert not any(p.name.startswith("baitUtils_fill_") for p in tmp_path.iterdir())

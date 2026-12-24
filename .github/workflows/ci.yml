@@ -38,8 +38,6 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y build-essential
-        # bedtools lets the check and fill end-to-end tests run in this job
-        sudo apt-get install -y bedtools || echo "bedtools unavailable, check/fill tests will skip"
 
     - name: Install system dependencies (macOS)
       if: matrix.os == 'macos-latest'
@@ -51,19 +49,6 @@ jobs:
         python -m pip install --upgrade pip setuptools wheel
         pip install -e .
         pip install pytest pytest-cov coverage flake8 ruff
-
-    - name: Install optional bioinformatics dependencies (Ubuntu)
-      if: matrix.os == 'ubuntu-latest'
-      run: |
-        # Try to install optional dependencies, but don't fail if unavailable
-        pip install pybedtools || echo "pybedtools unavailable, continuing..."
-        # Note: ViennaRNA and pblat are complex to install in CI, tests handle graceful degradation
-
-    - name: Install optional bioinformatics dependencies (macOS)
-      if: matrix.os == 'macos-latest'
-      run: |
-        # Try to install optional dependencies, but don't fail if unavailable
-        pip install pybedtools || echo "pybedtools unavailable, continuing..."
 
     - name: Lint with ruff
       run: |
@@ -118,7 +103,8 @@ jobs:
         fail_ci_if_error: false
 
   external-tools:
-    # Runs the tests that need pblat, minimap2, bedtools and ViennaRNA
+    # Runs the tests that need pblat, minimap2 and ViennaRNA, and the test that
+    # compares the coverage engine with bedtools genomecov (bedtools binary)
     runs-on: ubuntu-latest
     needs: test
     if: success()
@@ -140,7 +126,7 @@ jobs:
 
     - name: Install external tools and package
       run: |
-        conda install -y pybedtools bedtools pblat minimap2 viennarna pytest
+        conda install -y bedtools pblat minimap2 viennarna pytest
         pip install -e .
 
     - name: Run test suite with external tools

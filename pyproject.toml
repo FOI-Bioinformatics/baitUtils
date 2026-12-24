@@ -30,8 +30,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-bedtools = ["pybedtools>=0.9.0"]
-all = ["pybedtools>=0.9.0"]
 dev = [
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
