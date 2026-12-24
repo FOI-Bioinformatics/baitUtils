@@ -77,6 +77,10 @@ Two options sit in front of the command name (`--config` may also follow it):
 }
 ```
 
+A `temp_dir` in the config `common` section makes `check` and `fill` print the
+deprecation warning; set it under the `evaluate` and `compare` sections
+instead.
+
 ### stats
 
 ```bash
@@ -180,7 +184,7 @@ stretches, limited to those of at least `--uncovered-length-cutoff` bases
 (default 0, all). `--uncovered-fasta` exports the uncovered
 sequence, optionally extended by `--extend-region`; with `--n-split-fasta`
 the regions are also written split at N runs into pieces of at least
-`--min-oligo-length`. Depth in check and fill is held in memory; a 50 Mb reference with 300k alignments peaked at about 1.3 GB.
+`--min-oligo-length`. Depth in `check` and `fill` is held in memory; with a 50 Mb reference (10 contigs) and 300k alignments, peak memory was about 1.1 GB.
 `--temp-dir` has no effect since 0.7.0 (a warning is printed) and will be
 removed in 1.0.
 

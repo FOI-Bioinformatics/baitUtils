@@ -24,9 +24,11 @@ The work specified in `docs/superpowers/specs/2026-12-23-baitutils-audit.md`
   (`baitUtils/coverage_engine.py`) instead of bedtools; `evaluate` and
   `compare` use the same engine. This also resolves N-17, N-19, N-20 (for
   `check` and `fill`), N-21, N-22 and N-23 of `docs/code_audit_2026-11.md`.
-- `evaluate` and `compare` read the reference FASTA once per run (`compare`
-  read it again for every set).
-- Depth in check and fill is held in memory; a 50 Mb reference with 300k alignments peaked at about 1.3 GB.
+- `compare` reads the reference FASTA once per run instead of once per set.
+- Depth in `check` and `fill` is held in memory; with a 50 Mb reference (10 contigs) and 300k alignments, peak memory was about 1.1 GB.
+- Rows in the `check` and `fill` output files, and records in the uncovered
+  FASTA, are in reference FASTA order; 0.6.0 used the lexicographic order
+  from bedtools (ref1, ref10, ref2, ...).
 - Hits on references that are absent from the reference FASTA are skipped
   with a warning (`check` failed with a bedtools error). Blocks are clipped
   to the reference end.
@@ -175,12 +177,11 @@ fix has a regression test in `tests/test_audit2_phase1.py`.
   keeps all five header lines (N-1).
 - `evaluate --mapper minimap2` treats an empty PAF (no bait aligned) as no
   hits instead of a mapper failure, as with pblat (N-32).
-- `fill` stops after `--stall-rounds` passes in a row without fewer
-  uncovered bases; it used to count a pass that split a gap as a stall and
-  stopped while coverage was still improving (N-14). Forced baits are always
-  written to the output, and forced IDs without a passing hit are named in a
-  warning, also by `check` (N-15). `--min-contribution 0` no longer fails
-  with "math domain error" (N-16).
+- `fill` no longer stops while coverage is still improving (N-14); in 0.7.0
+  the stall rule is replaced by marginal-gain selection, see Deprecated.
+  Forced baits are always written to the output, and forced IDs without a
+  passing hit are named in a warning, also by `check` (N-15).
+  `--min-contribution 0` no longer fails with "math domain error" (N-16).
 - Reference FASTA files are read by one function for every command:
   duplicate sequence ids are an error (they were merged and one record was
   lost), and empty records are skipped with a warning (they crashed

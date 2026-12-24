@@ -1,5 +1,7 @@
 # baitUtils audit, gap analysis and SWOT (main at 0.5.1, 2026-12-23)
 
+Note: main released its own 0.6.0 first; the release numbers in this spec and in the plans shift by one (the coverage engine and fill work ships as 0.7.0).
+
 This document is the specification for the plans in `docs/superpowers/plans/2026-12-23-*`.
 Each numbered finding is referenced by the plans as `S<n>`.
 

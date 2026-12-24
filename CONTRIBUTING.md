@@ -55,7 +55,7 @@ flake8 baitUtils/ --select=E9,F63,F7,F82
 - Add examples for new commands or features
 - Update README.md if adding new functionality or changing options and outputs
 - Update CLAUDE.md with technical details
-- Add an entry to the "Unreleased" section of CHANGELOG.md
+- Add an entry to the topmost section of CHANGELOG.md (create `## Unreleased` above the latest release if it is missing).
 
 ## Contribution Types
 
