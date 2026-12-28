@@ -10,30 +10,41 @@
   with N unless `--allow-n`. IDs are `<record>_<start>_<end>`.
 - `--targets BED` on `evaluate`, `compare`, `check` and `fill`. `evaluate`
   and `compare` report coverage over the target bases in addition to the
-  whole-reference statistics; gap analysis, reference analysis and the quality
-  score are unchanged. `check` and `fill` assess target bases only.
+  whole-reference statistics; gap analysis, reference analysis, group
+  figures and the quality score are unchanged. `check` and `fill` assess
+  target bases only. A BED that gives no target base on any reference (for
+  example `1` versus `chr1` naming) or has a negative start is an input
+  error. In `compare`, the matrix and the HTML comparison table gain a
+  target breadth column.
 - `--background FASTA` on `map` and `evaluate`, with
   `--background-min-identity` (default 80) and `--background-min-length`
   (default 60): in-silico hits of each bait in a second genome. `map` also has
   `--exclude-offtarget`, which treats baits with a hit as unmapped. A hit is
   not evidence of off-target capture, and with minimap2 the counts are lower
-  bounds.
+  bounds. `evaluation.json` always has a `background` key, null without
+  `--background`.
 - `--groups TSV` on `evaluate` and `compare`: coverage breadth pooled per
-  group of reference sequences, for example per strain.
+  group of reference sequences, for example per strain, over whole
+  references also with `--targets`.
 - `evaluate --identity-tiers`: coverage at several minimum percent identities.
   The values describe in-silico alignments, not capture efficiency, and tiers
   below the mapper's sensitivity are lower bounds.
 - `stats` writes a `duplicate_of` column (identical or reverse complement,
-  case ignored) and the number of duplicates in `summary.txt`;
-  `--remove-duplicates` marks them as not kept.
+  case ignored, IUPAC codes complemented) and the number of duplicates in
+  `summary.txt`. With `--remove-duplicates`, among the copies of one
+  sequence the first copy that passes the other filters is kept and the
+  other copies are marked as not kept. Since the columns of
+  `sequence_statistics.tsv` are sorted by name, the columns after
+  `duplicate_of` move one position to the right; parsers that read columns
+  by position need updating.
 
 ### Changed
 
 - `check` and `fill` no longer count N bases as uncovered. N and the other
   non-ACGT codes of the reference are neither covered nor uncovered, as in
   `evaluate`. N runs split uncovered regions, `fill` can stop with `complete`
-  on references with N runs, the log reports N bases separately and
-  percentages are of the assessed bases. `--uncovered-fasta` regions contain N
+  on references with N runs, the log reports N and other ambiguity bases
+  separately and percentages are of the assessed bases. `--uncovered-fasta` regions contain N
   only through `--extend-region`. No option restores the 0.7.0 behaviour.
 
 ## 0.7.0 (2026-12-24)

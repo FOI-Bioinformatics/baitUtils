@@ -115,13 +115,17 @@ one); `--sample N` analyses only the first N sequences.
 #### Duplicate baits
 
 The column `duplicate_of` in `sequence_statistics.tsv` holds, for a bait whose
-sequence or reverse complement (case ignored) occurs earlier in the input, the
-ID of the first such bait, and is empty otherwise. `summary.txt` reports the
-count as `Duplicate baits (identical or reverse complement): N`. With
-`--remove-duplicates` these baits are marked `kept` = False; `--filter` (`-f`)
-is still needed to write `filtered_sequences.fasta`, which then leaves them
-out. Only exact matches are detected, not near-duplicates. `plot` does not
-treat `duplicate_of` as a numeric column.
+sequence or reverse complement (case ignored; IUPAC ambiguity codes are
+complemented) occurs earlier in the input, the ID of the first such bait, and
+is empty otherwise. `summary.txt` reports the count as
+`Duplicate baits (identical or reverse complement): N`. With
+`--remove-duplicates`, among the copies of one sequence the first copy that
+passes the other filters is kept and the other copies are marked `kept` =
+False, so a soft-masked first copy rejected by `--max-mask` does not remove
+an uppercase copy later in the input. `duplicate_of` still names the first
+copy in input order. `--filter` (`-f`) is still needed to write
+`filtered_sequences.fasta`. Only exact matches are detected, not
+near-duplicates. `plot` does not treat `duplicate_of` as a numeric column.
 
 ### plot
 
@@ -222,7 +226,8 @@ removed in 1.0.
 Since 0.8.0, `check` and `fill` treat N and the other non-ACGT (ambiguity)
 codes of the reference as `evaluate` does: they are neither covered nor
 uncovered. N runs split uncovered regions, the log reports the number of N
-bases separately, and uncovered percentages are of the assessed bases.
+and other ambiguity bases separately, and uncovered percentages are of the
+assessed bases.
 `fill` can therefore stop with `complete` on a reference that contains N runs.
 Regions written by `--uncovered-fasta` contain N only when `--extend-region`
 reaches into an N run. The `--coverage-out` depth table still covers every
@@ -233,7 +238,11 @@ reference position. No option restores the 0.7.0 behaviour.
 `--targets regions.bed` (on `check`, `fill`, `evaluate` and `compare`) reads a
 BED file of target regions: 0-based, half-open, with `track`, `browser` and `#`
 lines skipped. Intervals are clipped to the reference and merged; rows naming
-references that are not in the FASTA are ignored with one warning.
+references that are not in the FASTA are ignored with one warning. A row with
+fewer than three fields, a non-integer coordinate, a negative start or a start
+greater than its end is an input error, and so is a BED that gives no target
+base on any reference (for example `1` in the BED and `chr1` in the FASTA);
+these stop the command before mapping.
 
 ```bash
 baitUtils check --alignments mapping/run-mapping.psl --reference reference.fasta \
@@ -252,9 +261,10 @@ statistics: `coverage_stats.targets` in `evaluation.json` (`target_bases`,
 `gap_count` and `gap_bases` are uncovered stretches of non-N target sequence of
 any length (`--min-gap-size` does not apply). Gap analysis, reference analysis
 and the quality score are still computed over whole references. In `compare`,
-each set has `coverage_stats.targets` in `comparison.json` and a
-`Target_Breadth_%` column in `comparison_matrix.csv`; the table in the HTML
-report does not show it.
+each set has `coverage_stats.targets` in `comparison.json`, a
+`Target_Breadth_%` column in `comparison_matrix.csv` and a target breadth
+column in the comparison table of the HTML report. Reference group figures
+(`--groups`) are computed over whole references, also with `--targets`.
 
 ### fill
 
@@ -394,9 +404,10 @@ baitUtils evaluate -i baits.fasta -r reference.fasta -o evaluation/ \
 `--identity-tiers` reports the number of baits, breadth (over all and over
 non-N bases) and mean depth when only hits at or above each identity are
 counted: `coverage_stats.coverage_by_identity` in `evaluation.json`, a section
-in `coverage_statistics.txt` and a table in the HTML report. The strand,
-length and `--max-hits` filters apply as elsewhere. The mapper is run at the
-lowest tier when that is below `--min-identity`; all other statistics still
+in `coverage_statistics.txt` and a table in the HTML report. The strand and
+length filters apply as elsewhere. Baits excluded by `--max-hits`, whose hits
+are counted at `--min-identity`, are left out of every tier. The mapper is run
+at the lowest tier when that is below `--min-identity`; all other statistics still
 filter at `--min-identity`, but with pblat the set of reported alignments may
 then differ slightly from a run without tiers. A tier below what the mapper
 is able to report (for example 80 % with the minimap2 `sr` preset) gives a
@@ -425,8 +436,9 @@ identity (default 80) over at least `--background-min-length` bases (default
   are not changed.
 - `evaluate` writes `background.tsv`, a `background` block in
   `evaluation.json` (`baits_with_hits`, `fraction_with_hits`, `min_identity`,
-  `min_length`, `mapper`) and a report table of the 20 baits with the highest
-  background identity. Coverage and the quality score are not changed.
+  `min_length`, `mapper`; null without `--background`) and a report table of
+  the 20 baits with the highest background identity. Coverage and the quality
+  score are not changed.
 
 A background hit is an in-silico alignment, not evidence of off-target
 capture, and a bait without one can still capture background DNA. pblat needs
@@ -453,7 +465,8 @@ adds `coverage_stats.groups` to `evaluation.json` and a table to the text and
 HTML reports, with the non-N breadth and the minimum, median and maximum
 breadth of the group's references. `compare` adds
 `sets[i].coverage_stats.groups` and a table of pooled breadth per group and
-set.
+set. Group figures are computed over whole references, also when `--targets`
+is given.
 
 ### compare
 
@@ -464,8 +477,8 @@ baitUtils compare -r reference.fasta -o comparison/ \
 ```
 
 Evaluates each set as `evaluate` does (with the same `--min-gap-size`,
-`--gap-extend`, `--reference-analysis-window`, `--max-hits` and `--temp-dir`
-options) and writes `comparison.json`,
+`--gap-extend`, `--reference-analysis-window`, `--max-hits`, `--targets`,
+`--groups` and `--temp-dir` options) and writes `comparison.json`,
 `comparison_matrix.csv`, `pairwise_comparisons.csv`,
 `gap_overlap_analysis.txt`, `comparative_analysis_report.html` and plots:
 `comparative_plots/` holds `coverage_distributions`,
@@ -513,10 +526,26 @@ baitUtils map      -i stats/filtered_sequences.fasta -r target.fasta -o map/ --p
 baitUtils check    --alignments map/base-mapping.psl --reference target.fasta \
                    --uncovered-fasta unc.fa --extend-region 60
 baitUtils tile     -i unc.fa -o candidates.fa
-baitUtils map      -i candidates.fa -r target.fasta -o map/ --prefix cand
-baitUtils fill     --alignments map/cand-mapping.psl --reference target.fasta --output add.txt
-baitUtils compare  -r target.fasta -o cmp/ --sets "v1:baits.fasta" "v2:baits_v2.fasta"
+cat stats/filtered_sequences.fasta candidates.fa > pool.fa
+baitUtils map      -i pool.fa -r target.fasta -o map/ --prefix pool
+baitUtils fill     --alignments map/pool-mapping.psl --reference target.fasta \
+                   --forced-oligos map/base-mapped-sequence-ids.txt \
+                   --baits pool.fa --output design.txt
+baitUtils compare  -r target.fasta -o cmp/ \
+                   --sets "v1:stats/filtered_sequences.fasta" "v2:design.fasta"
 ```
+
+`fill` is run on the alignments of the base set and the candidates together,
+with the mapped base baits forced, so that a candidate earns gain only where
+the base set leaves the reference uncovered. Run on the candidate alignments
+alone, `fill` would treat every base outside the gaps as uncovered and also
+select candidates in the flanks that `--extend-region` adds. `design.txt` and
+`design.fasta` then list the whole design, forced baits included; base baits
+without a mapped hit are not in `base-mapped-sequence-ids.txt` and therefore
+not in the design. `map --exclude-offtarget` changes the ID lists and FASTA
+output but not the alignment file; to keep baits with background hits out of
+`fill`, map `<prefix>-mapped-sequences.fa` of that run again and give its
+alignments to `fill`.
 
 ## Testing
 
