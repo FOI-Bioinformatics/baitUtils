@@ -57,7 +57,7 @@ runs:
     shell: bash
     run: |
       python -m baitUtils --help
-      for cmd in stats plot map check fill evaluate compare; do
+      for cmd in stats plot map tile check fill evaluate compare; do
         python -m baitUtils "$cmd" --help
       done
 
