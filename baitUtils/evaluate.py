@@ -521,9 +521,8 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
         'benchmarks': benchmark_results,
         'reference_summary': (reference_analysis or {}).get('analysis_summary'),
         'reference_analysis': reference_analysis_record(reference_analysis),
+        'background': background,    # None without --background
     }
-    if background is not None:
-        record['background'] = background
     write_json(record, output_dir / "evaluation.json")
     
     # Coverage statistics report

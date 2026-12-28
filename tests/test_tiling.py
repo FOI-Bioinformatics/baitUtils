@@ -89,6 +89,26 @@ def test_cli_tile(tmp_path, run_cli):
     assert out.read_text().count(">") == 3
 
 
+def test_cli_tile_non_default_length_and_step(tmp_path, run_cli):
+    seq = "ACGTTGCA" * 31 + "AC"    # 250 bp
+    fa = write_fasta(tmp_path / "in.fa", [("seq1", seq)])
+    out = tmp_path / "out.fa"
+    run_cli(["tile", "-i", fa, "-o", out, "--length", "100", "--step", "100"])
+    # tiles at 0 and 100, and one ending at the sequence end
+    assert read_records(out) == [("seq1_0_100", seq[0:100]), ("seq1_100_200", seq[100:200]),
+                                 ("seq1_150_250", seq[150:250])]
+
+
+def test_cli_tile_allow_n(tmp_path, run_cli):
+    seq = "A" * 10 + "N" + "A" * 229
+    fa = write_fasta(tmp_path / "in.fa", [("seq1", seq)])
+    out = tmp_path / "out.fa"
+    run_cli(["tile", "-i", fa, "-o", out])
+    assert [name for name, _ in read_records(out)] == ["seq1_60_180", "seq1_120_240"]
+    run_cli(["tile", "-i", fa, "-o", out, "--allow-n"])
+    assert [name for name, _ in read_records(out)] == ["seq1_0_120", "seq1_60_180", "seq1_120_240"]
+
+
 @pytest.mark.parametrize("link", [False, True])
 def test_cli_tile_output_equals_input(tmp_path, run_cli, capsys, link):
     fa = write_fasta(tmp_path / "in.fa", [("seq1", "ACGT" * 60)])

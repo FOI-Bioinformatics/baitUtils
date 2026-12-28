@@ -146,7 +146,8 @@ def test_evaluate_without_background(dataset, tmp_path, run_cli, fake_pblat):
     out = tmp_path / "out"
     run_cli(_evaluate_argv(dataset, out))
 
-    assert "background" not in json.loads((out / "evaluation.json").read_text())
+    data = json.loads((out / "evaluation.json").read_text())
+    assert "background" in data and data["background"] is None    # stable schema
     assert not (out / "background.tsv").exists()
     assert 'id="background"' not in (out / "coverage_evaluation_report.html").read_text()
 

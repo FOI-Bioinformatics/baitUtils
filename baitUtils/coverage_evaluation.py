@@ -43,7 +43,7 @@ def assessed_mask(args, reference: Dict[str, str]) -> Dict[str, np.ndarray]:
     mask = {ref: ~n for ref, n in n_masks(reference).items()}
     n_bases = sum(len(m) - int(m.sum()) for m in mask.values())
     logging.info(f"Total bases: {sum(lengths.values()):,}")
-    logging.info(f"N bases (not counted as uncovered): {n_bases:,}")
+    logging.info(f"N and other ambiguity bases (not counted as uncovered): {n_bases:,}")
     if args.targets:
         targets = read_target_mask(args.targets, lengths)
         logging.info(f"Target bases: {sum(int(t.sum()) for t in targets.values()):,}")

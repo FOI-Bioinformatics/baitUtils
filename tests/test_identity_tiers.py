@@ -77,6 +77,16 @@ def test_max_hits_exclusion_applies_to_every_tier(tmp_path):
     assert [r["hits"] for r in stats["coverage_by_identity"]] == [1, 1]
 
 
+@pytest.mark.parametrize("min_coverage", [1, 2])
+def test_tier_at_min_identity_matches_main_statistics(dataset, min_coverage):
+    stats = CoverageAnalyzer(dataset["psl"], dataset["reference"], min_identity=90,
+                             min_coverage=min_coverage, identity_tiers=[90]).analyze()
+    row, = stats["coverage_by_identity"]
+    assert row["min_identity"] == 90
+    assert row["coverage_breadth"] == pytest.approx(stats["coverage_breadth"])
+    assert row["mean_depth"] == pytest.approx(stats["mean_depth"])
+
+
 def test_analyzer_without_tiers_gives_empty_list(dataset):
     stats = CoverageAnalyzer(dataset["psl"], dataset["reference"]).analyze()
     assert stats["coverage_by_identity"] == []

@@ -250,6 +250,9 @@ def test_compare_targets_column(dataset, tmp_path, run_cli, fake_pblat):
 
     matrix = pd.read_csv(out / "comparison_matrix.csv")
     assert matrix["Target_Breadth_%"].tolist() == pytest.approx([25.0, 25.0])
+    html = (out / "comparative_analysis_report.html").read_text()
+    overview = html.split('id="overview"')[1].split("</section>")[0]
+    assert "Target breadth (%)" in overview and "25.0" in overview
     data = json.loads((out / "comparison.json").read_text())
     assert [s["coverage_stats"]["targets"]["gap_bases"] for s in data["sets"]] == [300, 300]
 
@@ -261,6 +264,7 @@ def test_compare_without_targets_has_no_column(dataset, tmp_path, run_cli, fake_
     run_cli(["compare", "-r", dataset["reference"], "-o", out, "--plot-dpi", "50",
              "--sets", f"Full:{dataset['baits']}", f"Subset:{dataset['baits_subset']}"])
     assert "Target_Breadth_%" not in pd.read_csv(out / "comparison_matrix.csv").columns
+    assert "Target breadth (%)" not in (out / "comparative_analysis_report.html").read_text()
     data = json.loads((out / "comparison.json").read_text())
     assert [s["coverage_stats"]["targets"] for s in data["sets"]] == [None, None]
 
@@ -394,7 +398,7 @@ def test_n_run_not_uncovered_in_check(tmp_path, run_cli, capsys):
              "--longest-uncovered-out", unc])
     assert unc.read_text().splitlines() == ["Reference\tStart\tEnd\tLength"]
     err = capsys.readouterr().err
-    assert "N bases (not counted as uncovered): 100" in err
+    assert "N and other ambiguity bases (not counted as uncovered): 100" in err
     assert "Bases under min coverage: 0 (0.0% of 300 assessed bases)" in err
 
 
