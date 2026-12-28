@@ -167,7 +167,7 @@ def test_benchmark_ratios_capped():
 
 ### Task 3: per-set reference analysis and ranking - superseded on main
 
-No work. S10 (reference analysis from the first set only) is met by N-43 (`comparative_analyzer.py:184-197`, `compare.py:319-325`); S12 (ranking scale and absolute gap counts) by F-4 and N-44 (`comparative_analyzer.py:324-359`). The original design, ranking by the quality score alone with a breadth and name tie-break, is not required by the spec; `list.sort` is stable, so ties keep the `--sets` order. Dropping `reference_difficulty` from the score is a separate decision for the user (see the status table).
+No work. S10 (reference analysis from the first set only) is met by N-43 (`comparative_analyzer.py:184-197`, `compare.py:319-325`); S12 (ranking scale and absolute gap counts) by F-4 and N-44 (`comparative_analyzer.py:324-359`). The original design, ranking by the quality score alone with a breadth and name tie-break, is not required by the spec; `list.sort` is stable, so ties keep the `--sets` order. `reference_difficulty` stays in the score as on main (user decision, 2026-12-25); scores stay comparable with 0.7.0 apart from the depth target of Task 2.
 
 ### Task 4: documentation and release 0.9.0 - open
 

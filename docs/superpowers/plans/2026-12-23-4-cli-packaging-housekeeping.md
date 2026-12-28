@@ -5,7 +5,7 @@
 > **Revised 2026-12-24 against main e63ad37** (0.7.0 tagged at cdf2407). Written on 2026-12-23 as 0.9.0 against 0.5.1. Most of its original scope shipped in 0.6.0:
 > - Original Task 1 (option helper and renames): superseded. 0.6.0 spells every option in kebab-case with hidden aliases (`cli_utils.add_argument`, `cli_utils.py:26-42`), keeps the `dest` names, and aligned the defaults (`check --min-coverage` 1, check/fill `--min-identity` 90; `coverage_evaluation.py:78-85`). Aliases do not log a deprecation warning; the spec (S20) does not ask for one. Left over: N-2 and N-40, now in Task 2.
 > - Original Task 2 (pytest.ini, RuntimeWarning): done. `pytest.ini` has the `[pytest]` header and no `--strict-warnings` (F-34); the suite passes with `-W error::RuntimeWarning` (456 passed, 2 skipped on 2026-12-24) and an evaluate run on the fixture emits none. Left over: the `error::RuntimeWarning` filter itself, Task 7.
-> - Original Task 3 (pyproject, PyPI, bioconda): partly done. `pyproject.toml` with templates as package data exists and `setup.py` is a shim (F-37); the README installs from the release wheel. Left over: a wheel test, and PyPI publishing and a bioconda recipe, which need the user's decision (Task 7).
+> - Original Task 3 (pyproject, PyPI, bioconda): partly done. `pyproject.toml` with templates as package data exists and `setup.py` is a shim (F-37); the README installs from the release wheel. Left over: a wheel test (Task 7). PyPI publishing and a bioconda recipe are not wanted (user decision, 2026-12-25); the package stays distributed as wheels attached to GitHub releases.
 > - Original Task 4 (CI, CLAUDE.md, README): mostly done. CI uses `setup-python@v5`, `cache@v4` (F-70); CLAUDE.md describes pytest and the release process; evaluate logs steps 1/9 to 9/9 (`evaluate.py:219-320`). Left over: `codecov-action@v4` with `file:` (Task 7).
 >
 > The plan now carries the items deferred from 0.7.0 and the open items of the second audit (`docs/code_audit_2026-11.md`, phases 4 and 5 and section 4), except the N-base item, which plan 2 Task 2 takes. Status evidence: `.superpowers/sdd/plans-refresh/status.md`.
@@ -26,7 +26,8 @@
 - Old option spellings keep working until 1.0 (hidden aliases); `dest` names do not change except `map`'s pblat identity in Task 2, which the CHANGELOG states.
 - Input problems raise `cli_utils.InputError` (one line, exit 1); options use the `cli_utils` value types; figures and report changes go through `design.py`.
 - CLI tests read logs from stderr with `capsys`.
-- Publishing to PyPI and opening a bioconda PR are outward-facing: Task 7 prepares them only if the user confirms they are wanted, and nothing is published without the user.
+- No PyPI publishing and no bioconda recipe (user decision, 2026-12-25); releases stay GitHub draft releases with the sdist and wheel.
+- N-40 (no option abbreviations after the command) and N-2 (`map` config key `pblat_min_identity`) are approved breaking changes (user decision, 2026-12-25); the CHANGELOG lists both under Changed.
 
 ## Review Focus
 
@@ -313,7 +314,7 @@ Assertions that pass for wrong results; the values below were measured on main e
 - Modify: `pytest.ini` (`filterwarnings`: add `error::RuntimeWarning`)
 - Create: `tests/test_packaging.py`
 - Modify: `.github/workflows/ci.yml` (`codecov/codecov-action@v4` with `file:` -> `@v5` with `files:`, `:46-52`)
-- Only if the user confirms (Step 5): `.github/workflows/release.yml` (job `pypi` after `build-and-release`: `pypa/gh-action-pypi-publish@release/v1`, `permissions: id-token: write`, environment `pypi`, tags `v*` only; release body install line), `packaging/bioconda/meta.yaml` (noarch python recipe from the PyPI sdist; run requirements as in `pyproject.toml` with `matplotlib-base`; optional tools in `about.description`; test `baitUtils --help`)
+- Modify: `.github/workflows/release.yml` release body: replace the "once the package is on PyPI" install line with installation from the attached wheel
 
 - [ ] **Step 1: Write the test:**
 
@@ -327,8 +328,8 @@ def test_wheel_contains_templates(tmp_path):
 
 - [ ] **Step 2: Run** `python -m pytest tests/test_packaging.py -v`. Expected: PASS (`build` is in the `dev` extra); skip with a reason when `build` is not importable.
 - [ ] **Step 3:** Add `error::RuntimeWarning` to `pytest.ini`; bump the codecov action. **Run** `python -m pytest tests/ -q`. Expected: PASS (measured on main: 456 passed, 2 skipped with `-W error::RuntimeWarning`).
-- [ ] **Step 4: Commit** `git commit -m "Fail tests on RuntimeWarning; wheel template test; codecov action v5"`
-- [ ] **Step 5: User decision (ask first):** is PyPI publishing still wanted, and a bioconda recipe? If yes: check the name with `pip index versions baitUtils`, set up a trusted publisher on PyPI, add the `pypi` job and the recipe draft, and change the README and CLAUDE.md "Releasing" lines; commit `git commit -m "PyPI publishing on tags; bioconda recipe draft"`. If no: leave this step unchecked and note it in the CHANGELOG as unchanged.
+- [ ] **Step 4:** Change the release body install line to `pip install https://github.com/FOI-Bioinformatics/baitUtils/releases/download/v<version>/baitutils-<version>-py3-none-any.whl`.
+- [ ] **Step 5: Commit** `git commit -m "Fail tests on RuntimeWarning; wheel template test; codecov action v5; release install line"`
 
 ### Task 8: documentation and release 0.10.0 - open
 

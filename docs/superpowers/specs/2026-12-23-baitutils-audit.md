@@ -117,7 +117,7 @@ Checked against main e63ad37 (0.7.0); evidence in `.superpowers/sdd/plans-refres
 - S18: open; plan 2 Task 2.
 - S19: open; plan 2 Task 5.
 - S20: met in 0.6.0 (kebab-case options with hidden aliases, `cli_utils.py:26-42`; check and fill defaults aligned with evaluate and map). Left over: N-2 and N-40, plan 4 (0.10.0) Task 2.
-- S21: partly met. `pyproject.toml` with a `setup.py` shim (0.6.0); the README installs from the release wheel and says baitUtils is not on PyPI. PyPI publishing and a bioconda recipe await the user's decision; plan 4 Task 7.
+- S21: partly met. `pyproject.toml` with a `setup.py` shim (0.6.0); the README installs from the release wheel and says baitUtils is not on PyPI. PyPI publishing and a bioconda recipe are not wanted (user decision, 2026-12-25); plan 4 Task 7 adds a wheel test and corrects the release install line.
 - S22: met. No RuntimeWarning in the suite with `-W error::RuntimeWarning` or in an evaluate run on the fixture; plan 4 Task 7 adds the `error::RuntimeWarning` filter to keep it so.
 - S23: met in 0.6.0 (F-34): `[pytest]` header, no `--strict-warnings`.
 - S24: met. CLAUDE.md describes pytest and has no caching claim; CI uses `setup-python@v5` and `cache@v4`; evaluate logs steps 1/9 to 9/9. Left over: `codecov-action@v4`, plan 4 Task 7.
