@@ -20,7 +20,7 @@ import tempfile
 import shutil
 
 from baitUtils._version import __version__
-from baitUtils.cli_utils import add_logging_arguments, logging_kwargs, positive_float, positive_int, non_negative_int
+from baitUtils.cli_utils import add_logging_arguments, logging_kwargs, positive_float, positive_int, non_negative_int, percent
 from baitUtils.logging_utils import ensure_logging
 from baitUtils.coverage_stats import CoverageAnalyzer
 from baitUtils.coverage_viz import CoverageVisualizer
@@ -78,6 +78,16 @@ def add_arguments(parser):
         type=float,
         default=90.0,
         help='Minimum BLAT percent identity for a hit to count; also passed to pblat (default: 90)'
+    )
+    parser.add_argument(
+        '--identity-tiers',
+        type=percent,
+        nargs='+',
+        default=None,
+        metavar='T',
+        help='Also report coverage at these minimum percent identities. The mapper is run at '
+             'the lowest of them and --min-identity; other statistics still use --min-identity. '
+             'Tiers below what the mapper reports are lower bounds (default: none)'
     )
     parser.add_argument(
         '--min-length',
@@ -230,7 +240,8 @@ def main(args):
             min_length=args.min_length,
             oligos_file=args.input,
             strand=args.strand,
-            max_hits=args.max_hits
+            max_hits=args.max_hits,
+            identity_tiers=args.identity_tiers
         )
         
         coverage_stats = analyzer.analyze()
@@ -386,9 +397,10 @@ def validate_inputs(args) -> None:
 
 def perform_mapping(args, temp_dir: Path) -> Path:
     """Map oligos with the chosen mapper; returns the PSL or PAF path."""
+    min_identity = min([args.min_identity, *(args.identity_tiers or [])])
     try:
         psl_file = Path(run_mapper(args.mapper, args.reference, args.input, str(temp_dir), "mapping",
-                                   threads=args.threads, min_identity=args.min_identity,
+                                   threads=args.threads, min_identity=min_identity,
                                    minimap2_preset=args.minimap2_preset))
     except RuntimeError as e:
         logging.error(str(e))
@@ -468,6 +480,18 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
         for threshold, percent in depth_dist.items():
             f.write(f"Bases with >={threshold}x coverage: {percent:.1f}%\n")
         f.write("\n")
+        
+        tiers = coverage_stats.get('coverage_by_identity')
+        if tiers:
+            f.write("=== Coverage by minimum identity ===\n")
+            f.write("In-silico alignment identity; it does not measure capture efficiency.\n")
+            f.write("Tiers below the mapper's sensitivity are lower bounds.\n")
+            for row in tiers:
+                f.write(f">={row['min_identity']:g}% identity: {row['baits']:,} baits, "
+                        f"breadth {row['coverage_breadth']:.1f}%, "
+                        f"excluding N {row['coverage_breadth_non_n']:.1f}%, "
+                        f"mean depth {row['mean_depth']:.2f}x\n")
+            f.write("\n")
     
     # Gap analysis report
     gap_file = output_dir / "gap_analysis.txt"

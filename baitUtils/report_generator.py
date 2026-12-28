@@ -109,6 +109,7 @@ class InteractiveReportGenerator:
         self._create_header()
         self._create_executive_summary()
         self._create_coverage_overview()
+        self._create_identity_tier_section()
         self._create_per_reference_section()
         self._create_gap_analysis_section()
         self._create_quality_assessment()
@@ -233,6 +234,21 @@ class InteractiveReportGenerator:
                                   "Share of reference bases with at least a given depth. The curve reaches the breadth at the "
                                   "minimum depth and falls to the share of bases at or above the target depth."))
         self._section("coverage", "Coverage", "".join(parts))
+
+    def _create_identity_tier_section(self) -> None:
+        tiers = self.coverage_stats.get('coverage_by_identity') or []
+        if not tiers:
+            return
+        rows = [[f"{r['min_identity']:g}", _num(r['baits']), _num(r['coverage_breadth'], "{:.1f}"),
+                 _num(r['coverage_breadth_non_n'], "{:.1f}"), _num(r['mean_depth'], "{:.2f}")]
+                for r in tiers]
+        table = self._table(
+            "Coverage counting only hits at or above each minimum identity; strand, length and hit-count "
+            "filters as in the rest of the report. Identity is that of the in-silico alignment and does not "
+            "measure capture efficiency. Tiers below the mapper's sensitivity are lower bounds.",
+            ["Minimum identity (%)", "Baits", "Breadth (%)", "Breadth, non-N (%)", "Mean depth"],
+            rows, numeric={0, 1, 2, 3, 4}, css="compact")
+        self._section("identity", "Coverage by minimum identity", table)
 
     def _create_per_reference_section(self) -> None:
         per_ref = self.coverage_stats.get('per_reference', {}) or {}

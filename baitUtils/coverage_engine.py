@@ -12,7 +12,7 @@ the same way. Coordinates are 0-based, half-open (BED convention).
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple, Union
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from Bio import SeqIO
@@ -193,6 +193,46 @@ def uncovered_regions(
             regions[ref] = intervals
             total += sum(e - s for s, e in intervals)
     return regions, total
+
+
+def breadth_by_identity(
+    hits: Sequence, lengths: Dict[str, int], n_masks: Dict[str, np.ndarray],
+    tiers: Sequence[float], min_coverage: float = 1.0,
+) -> List[Dict[str, float]]:
+    """
+    Coverage breadth and mean depth at several minimum percent identities.
+
+    hits are PSLHit objects already filtered for strand, aligned length and
+    --max-hits. One row per distinct tier, highest first, with the number of
+    hits and baits at or above the tier. Depth is computed as for the main
+    statistics. The identity is that of the in-silico alignment; it does not
+    measure capture efficiency. Tiers below what the mapper reports are lower
+    bounds.
+    """
+    # Hits on unknown references are reported once here, not once per tier.
+    mappings = mappings_from_hits(hits, lengths)
+    placed = [(hits[int(m.hit_id)].identity, m) for maps in mappings.values() for m in maps]
+    total = sum(lengths.values())
+    assessable = total - sum(int(n_masks[ref].sum()) for ref in lengths)
+
+    rows = []
+    for tier in sorted(set(tiers), reverse=True):
+        kept = [m for identity, m in placed if identity >= tier]
+        covered = covered_non_n = depth_sum = 0
+        for ref, depth in depth_arrays(kept, lengths).items():
+            above = depth >= min_coverage
+            covered += int(above.sum())
+            covered_non_n += int((above & ~n_masks[ref]).sum())
+            depth_sum += int(depth.sum(dtype=np.int64))
+        rows.append({
+            'min_identity': tier,
+            'hits': len(kept),
+            'baits': len({m.oligo_id for m in kept}),
+            'coverage_breadth': covered / total * 100.0 if total else 0.0,
+            'coverage_breadth_non_n': covered_non_n / assessable * 100.0 if assessable else 0.0,
+            'mean_depth': depth_sum / total if total else 0.0,
+        })
+    return rows
 
 
 def depth_runs(depth: np.ndarray) -> List[Tuple[int, int, int]]:

@@ -10,7 +10,7 @@ coverage metrics including breadth, depth, uniformity, and distributions.
 
 import logging
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Sequence
 import numpy as np
 import pandas as pd
 from datetime import datetime
@@ -18,7 +18,7 @@ from datetime import datetime
 
 from baitUtils.cli_utils import InputError
 from baitUtils.coverage_engine import (  # noqa: F401  (find_gap_intervals re-exported)
-    depth_arrays, find_gap_intervals, mappings_from_hits, read_reference,
+    breadth_by_identity, depth_arrays, find_gap_intervals, mappings_from_hits, read_reference,
 )
 from baitUtils.mapping_utils import SequenceLoader, parse_alignments, build_hit_table
 from baitUtils.sequence_features import encode
@@ -40,6 +40,7 @@ class CoverageAnalyzer:
         strand: str = "both",
         max_hits: Optional[int] = None,
         reference_sequences: Optional[Dict[str, str]] = None,
+        identity_tiers: Optional[Sequence[float]] = None,
     ):
         """
         Initialize the coverage analyzer.
@@ -57,6 +58,9 @@ class CoverageAnalyzer:
                 unmapped (off-target filter); None keeps every bait
             reference_sequences: Already parsed reference ({id: sequence});
                 reference_file is read only when this is None
+            identity_tiers: Minimum percent identities at which coverage is
+                also reported (coverage_by_identity); the other statistics
+                use min_identity only
         """
         self.psl_file = Path(psl_file)
         self.reference_file = Path(reference_file)
@@ -67,6 +71,7 @@ class CoverageAnalyzer:
         self.target_coverage = target_coverage
         self.min_identity = min_identity
         self.min_length = min_length
+        self.identity_tiers = list(identity_tiers or [])
         
         # Data storage
         self._given_sequences = reference_sequences
@@ -76,6 +81,7 @@ class CoverageAnalyzer:
         self.n_masks = {}
         self.hit_table = None
         self._kept_hits = []
+        self._tier_hits = []
         self.stats = {}
     
     def analyze(self) -> Dict[str, Any]:
@@ -126,12 +132,18 @@ class CoverageAnalyzer:
         """Parse the PSL file and keep hits passing the identity and length filters."""
         total = 0
         kept_hits = []
+        tier_hits = []
+        lowest_tier = min(self.identity_tiers, default=None)
         wanted_strand = {"plus": "+", "minus": "-"}.get(self.strand)
         for hit in parse_alignments(self.psl_file):
             total += 1
             if wanted_strand is not None and hit.strand != wanted_strand:
                 continue
-            if hit.aligned_length < self.min_length or hit.identity < self.min_identity:
+            if hit.aligned_length < self.min_length:
+                continue
+            if lowest_tier is not None and hit.identity >= lowest_tier:
+                tier_hits.append(hit)
+            if hit.identity < self.min_identity:
                 continue
             kept_hits.append(hit)
             self.mappings.append({
@@ -146,6 +158,7 @@ class CoverageAnalyzer:
                 'blocks': hit.target_blocks,
             })
         self._kept_hits = kept_hits
+        self._tier_hits = tier_hits
         self.hit_table = build_hit_table(kept_hits)
         logging.info(f"Parsed {len(self.mappings)} valid mappings from {total} total lines")
         
@@ -156,6 +169,7 @@ class CoverageAnalyzer:
             if multi:
                 self.mappings = [m for m in self.mappings if m['query_name'] not in multi]
                 self._kept_hits = [h for h in self._kept_hits if h.q_name not in multi]
+                self._tier_hits = [h for h in self._tier_hits if h.q_name not in multi]
                 logging.info(f"Excluded {len(multi)} baits with more than {self.max_hits} hits "
                              f"({len(self.mappings)} mappings remain)")
     
@@ -213,6 +227,13 @@ class CoverageAnalyzer:
         
         # Per-reference statistics
         self._calculate_per_reference_statistics()
+        
+        # Coverage at the requested identity tiers
+        self.stats['coverage_by_identity'] = breadth_by_identity(
+            self._tier_hits,
+            {ref_id: ref['length'] for ref_id, ref in self.reference_sequences.items()},
+            self.n_masks, self.identity_tiers, self.min_coverage,
+        ) if self.identity_tiers else []
         
         logging.info("Comprehensive statistics calculated")
     
