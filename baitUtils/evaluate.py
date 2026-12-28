@@ -25,7 +25,7 @@ from baitUtils.background import (add_background_arguments, background_summary, 
 from baitUtils.cli_utils import add_logging_arguments, logging_kwargs, positive_float, positive_int, non_negative_int, percent
 from baitUtils.logging_utils import ensure_logging
 from baitUtils.coverage_engine import read_reference, read_target_mask
-from baitUtils.coverage_stats import CoverageAnalyzer
+from baitUtils.coverage_stats import CoverageAnalyzer, read_groups
 from baitUtils.coverage_viz import CoverageVisualizer
 from baitUtils.json_export import write_json, tool_versions, arguments_record
 from baitUtils.mapping_utils import run_mapper, check_mapper_available
@@ -123,6 +123,16 @@ def add_arguments(parser):
         help='BED file of target regions (0-based, half-open). Coverage breadth, mean depth and gaps '
              'over the target bases are reported in addition to the whole-reference statistics, '
              'which are unchanged (default: none)'
+    )
+    parser.add_argument(
+        '--groups',
+        type=Path,
+        default=None,
+        metavar='TSV',
+        help='Tab-separated file of reference_id and group, for example one group per strain; '
+             '# lines are comments and unlisted references are "ungrouped". Pooled coverage '
+             'breadth (covered bases over total bases of the group) is reported per group '
+             '(default: none)'
     )
     parser.add_argument(
         '--min-coverage',
@@ -228,13 +238,17 @@ def main(args):
     if args.minimap2_preset is None:
         args.minimap2_preset = 'sr'
     
-    # Target regions are read before mapping, so that a malformed BED stops the run early
+    # Target regions and groups are read before mapping, so that a malformed file stops the run early
     reference_sequences = None
     target_mask = None
-    if args.targets:
+    groups = None
+    if args.targets or args.groups:
         reference_sequences = read_reference(args.reference)
+    if args.targets:
         target_mask = read_target_mask(args.targets,
                                        {ref: len(seq) for ref, seq in reference_sequences.items()})
+    if args.groups:
+        groups = read_groups(args.groups, reference_sequences)
     
     if args.background is not None:
         check_background(args.background)
@@ -278,7 +292,8 @@ def main(args):
             max_hits=args.max_hits,
             identity_tiers=args.identity_tiers,
             reference_sequences=reference_sequences,
-            target_mask=target_mask
+            target_mask=target_mask,
+            groups=groups
         )
         
         coverage_stats = analyzer.analyze()
@@ -563,6 +578,18 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
             f.write(f"Mean coverage depth: {targets['mean_depth']:.2f}x\n")
             f.write(f"Uncovered stretches (any length, N excluded): {targets['gap_count']:,} "
                     f"({targets['gap_bases']:,} bp)\n\n")
+        
+        groups = coverage_stats.get('groups')
+        if groups:
+            f.write("=== Coverage by reference group ===\n")
+            f.write("Pooled breadth is covered bases over total bases of the group.\n")
+            for name, row in groups.items():
+                f.write(f"{name}: {row['n_references']:,} references, {row['total_bases']:,} bp, "
+                        f"breadth {row['coverage_breadth']:.1f}%, "
+                        f"excluding N {row['coverage_breadth_non_n']:.1f}%, "
+                        f"per reference min {row['min_breadth']:.1f}% / "
+                        f"median {row['median_breadth']:.1f}% / max {row['max_breadth']:.1f}%\n")
+            f.write("\n")
     
     # Gap analysis report
     gap_file = output_dir / "gap_analysis.txt"

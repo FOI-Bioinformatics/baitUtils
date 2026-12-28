@@ -122,6 +122,16 @@ def add_arguments(parser):
              'which are unchanged (default: none)'
     )
     parser.add_argument(
+        '--groups',
+        type=Path,
+        default=None,
+        metavar='TSV',
+        help='Tab-separated file of reference_id and group, for example one group per strain; '
+             '# lines are comments and unlisted references are "ungrouped". Pooled coverage '
+             'breadth (covered bases over total bases of the group) is reported per group '
+             '(default: none)'
+    )
+    parser.add_argument(
         '--min-coverage',
         type=positive_float,
         default=1.0,
@@ -238,6 +248,7 @@ def main(args):
         reference_analysis_window=args.reference_analysis_window,
         temp_dir=args.temp_dir,
         targets=args.targets,
+        groups=args.groups,
     )
     
     # Add each oligo set for analysis

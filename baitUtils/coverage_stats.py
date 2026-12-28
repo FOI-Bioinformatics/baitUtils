@@ -10,7 +10,7 @@ coverage metrics including breadth, depth, uniformity, and distributions.
 
 import logging
 from pathlib import Path
-from typing import Dict, Any, Optional, Sequence
+from typing import Dict, Any, Iterable, Optional, Sequence
 import numpy as np
 import pandas as pd
 from datetime import datetime
@@ -22,6 +22,82 @@ from baitUtils.coverage_engine import (  # noqa: F401  (find_gap_intervals re-ex
 )
 from baitUtils.mapping_utils import SequenceLoader, parse_alignments, build_hit_table
 
+
+logger = logging.getLogger(__name__)
+
+UNGROUPED = "ungrouped"
+
+
+def read_groups(path: Path, reference_ids: Iterable[str]) -> Dict[str, str]:
+    """
+    Reference groups from a tab-separated file (reference_id, group), as a
+    group for every id in reference_ids; ids not listed are "ungrouped".
+
+    Empty lines and lines starting with '#' are skipped, and columns after
+    the second are not used. Rows naming ids not in reference_ids are
+    ignored with one warning. A line without a tab, an empty id or group, or
+    a reference listed with two different groups is an input error.
+    """
+    reference_ids = list(reference_ids)
+    known = set(reference_ids)
+    listed: Dict[str, str] = {}
+    ignored = 0
+    try:
+        with open(path) as handle:
+            for lineno, line in enumerate(handle, start=1):
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                fields = line.rstrip("\r\n").split("\t")
+                if len(fields) < 2:
+                    raise InputError(f"{path} line {lineno}: expected reference_id<TAB>group, found no tab")
+                ref, group = fields[0].strip(), fields[1].strip()
+                if not ref or not group:
+                    raise InputError(f"{path} line {lineno}: empty reference id or group")
+                if ref not in known:
+                    ignored += 1
+                elif listed.setdefault(ref, group) != group:
+                    raise InputError(f"{path} line {lineno}: {ref} is already in group '{listed[ref]}'")
+    except OSError as e:
+        raise InputError(f"Cannot read groups file {path}: {e.strerror or e}") from None
+    except UnicodeDecodeError:
+        raise InputError(f"Cannot read groups file {path}: not a text file") from None
+    if ignored:
+        logger.warning(f"Groups file {path}: ignored {ignored} {'row' if ignored == 1 else 'rows'} "
+                       f"naming references not in the reference FASTA")
+    return {ref: listed.get(ref, UNGROUPED) for ref in reference_ids}
+
+
+def group_summary(per_reference: Dict[str, Dict], groups: Dict[str, str]) -> Dict[str, Dict[str, float]]:
+    """
+    Coverage per reference group, from the per-reference statistics.
+
+    coverage_breadth is pooled (covered bases over total bases of the group)
+    and coverage_breadth_non_n the same over bases that are not N;
+    min_breadth, median_breadth and max_breadth are over the breadths of the
+    group's references. Groups are in order of their first reference.
+    """
+    members: Dict[str, list] = {}
+    for ref_id, stats in per_reference.items():
+        members.setdefault(groups.get(ref_id, UNGROUPED), []).append(stats)
+    summary = {}
+    for group, refs in members.items():
+        total = sum(r['length'] for r in refs)
+        assessable = sum(r['length'] - r['n_bases'] for r in refs)
+        covered = sum(r['covered_bases'] for r in refs)
+        # per-reference statistics hold the non-N breadth, not the base count
+        covered_non_n = sum(round(r['coverage_breadth_non_n'] * (r['length'] - r['n_bases']) / 100.0)
+                            for r in refs)
+        breadths = [r['coverage_breadth'] for r in refs]
+        summary[group] = {
+            'n_references': len(refs),
+            'total_bases': total,
+            'coverage_breadth': covered / total * 100.0 if total else 0.0,
+            'coverage_breadth_non_n': covered_non_n / assessable * 100.0 if assessable else 0.0,
+            'min_breadth': float(min(breadths)),
+            'median_breadth': float(np.median(breadths)),
+            'max_breadth': float(max(breadths)),
+        }
+    return summary
 
 
 class CoverageAnalyzer:
@@ -41,6 +117,7 @@ class CoverageAnalyzer:
         reference_sequences: Optional[Dict[str, str]] = None,
         identity_tiers: Optional[Sequence[float]] = None,
         target_mask: Optional[Dict[str, np.ndarray]] = None,
+        groups: Optional[Dict[str, str]] = None,
     ):
         """
         Initialize the coverage analyzer.
@@ -65,6 +142,8 @@ class CoverageAnalyzer:
                 target, from coverage_engine.read_target_mask); coverage
                 over them is reported under stats['targets']. The other
                 statistics stay computed over whole references
+            groups: Group of each reference (from read_groups); the
+                per-group summary is reported under stats['groups']
         """
         self.psl_file = Path(psl_file)
         self.reference_file = Path(reference_file)
@@ -77,6 +156,7 @@ class CoverageAnalyzer:
         self.min_length = min_length
         self.identity_tiers = list(identity_tiers or [])
         self.target_mask = target_mask
+        self.groups = groups
         
         # Data storage
         self._given_sequences = reference_sequences
@@ -235,6 +315,10 @@ class CoverageAnalyzer:
         
         # Per-reference statistics
         self._calculate_per_reference_statistics()
+        
+        # Summary per reference group, if groups were given
+        self.stats['groups'] = (None if self.groups is None
+                                else group_summary(self.stats['per_reference'], self.groups))
         
         # Coverage at the requested identity tiers
         self.stats['coverage_by_identity'] = breadth_by_identity(

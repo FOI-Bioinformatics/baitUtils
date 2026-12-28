@@ -115,6 +115,7 @@ class InteractiveReportGenerator:
         self._create_coverage_overview()
         self._create_identity_tier_section()
         self._create_target_section()
+        self._create_group_section()
         self._create_background_section()
         self._create_per_reference_section()
         self._create_gap_analysis_section()
@@ -272,6 +273,24 @@ class InteractiveReportGenerator:
              "Uncovered bases"],
             rows, numeric={0, 1, 2, 3, 4, 5}, css="compact")
         self._section("targets", "Target regions", table)
+
+    def _create_group_section(self) -> None:
+        groups = self.coverage_stats.get('groups')
+        if not groups:
+            return
+        rows = [[_e(name), _num(r['n_references']), _num(r['total_bases']),
+                 _num(r['coverage_breadth'], "{:.1f}"), _num(r['coverage_breadth_non_n'], "{:.1f}"),
+                 _num(r['min_breadth'], "{:.1f}"), _num(r['median_breadth'], "{:.1f}"),
+                 _num(r['max_breadth'], "{:.1f}")]
+                for name, r in groups.items()]
+        table = self._table(
+            "Coverage per reference group given with --groups, at the minimum depth "
+            f"of {self._params.get('min_coverage', 1)}x. Pooled breadth is covered bases over total bases "
+            "of the group; minimum, median and maximum are over the breadths of its references.",
+            ["Group", "References", "Total bases", "Pooled breadth (%)", "Pooled breadth, non-N (%)",
+             "Min (%)", "Median (%)", "Max (%)"],
+            rows, numeric={1, 2, 3, 4, 5, 6, 7}, css="compact")
+        self._section("groups", "Coverage by reference group", table)
 
     def _create_background_section(self) -> None:
         bg = self.background

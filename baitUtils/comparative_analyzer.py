@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import tempfile
 
 from baitUtils.coverage_engine import read_reference, read_target_mask
-from baitUtils.coverage_stats import CoverageAnalyzer
+from baitUtils.coverage_stats import CoverageAnalyzer, read_groups
 from baitUtils.mapping_utils import run_mapper
 from baitUtils.gap_analysis import GapAnalyzer
 from baitUtils.reference_analyzer import ReferenceAnalyzer
@@ -73,7 +73,7 @@ class ComparativeAnalyzer:
                  strand: str = 'both', max_hits: Optional[int] = None,
                  min_gap_size: int = 100, gap_extend: int = 0,
                  reference_analysis_window: int = 1000, temp_dir: Optional[Path] = None,
-                 targets: Optional[Path] = None):
+                 targets: Optional[Path] = None, groups: Optional[Path] = None):
         """
         Initialize comparative analyzer.
         
@@ -93,6 +93,9 @@ class ComparativeAnalyzer:
             targets: BED file of target regions; coverage over them is added
                 to each set's statistics (coverage_stats['targets']). Read
                 here, before any set is mapped
+            groups: tab-separated reference_id/group file; the per-group
+                summary is added to each set's statistics
+                (coverage_stats['groups']). Read here, like targets
         """
         self.reference_file = reference_file
         self.output_dir = Path(output_dir)
@@ -118,6 +121,9 @@ class ComparativeAnalyzer:
         if targets is not None:
             self.target_mask = read_target_mask(
                 targets, {ref: len(seq) for ref, seq in self._reference().items()})
+        self.groups = None
+        if groups is not None:
+            self.groups = read_groups(groups, self._reference())
         
         # Create output directory
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -174,7 +180,8 @@ class ComparativeAnalyzer:
             strand=self.strand,
             max_hits=self.max_hits,
             reference_sequences=self._reference(),
-            target_mask=self.target_mask
+            target_mask=self.target_mask,
+            groups=self.groups
         )
         coverage_stats = coverage_analyzer.analyze()
         
