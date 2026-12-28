@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from baitUtils.plotting_utils import validate_columns
-from baitUtils.sequence_statistics import find_duplicates
+from baitUtils.sequence_statistics import SequenceStatsCalculator, find_duplicates
 
 X = "ACGTTGCAGGATCCGATTACAGGCATCGAT"
 Y = "TTGACCGGTAACCTGAGGCTTAAGCGCATA"
@@ -35,6 +35,13 @@ def test_identical_and_revcomp_and_case():
 def test_duplicate_points_to_first_occurrence():
     d = find_duplicates(iter([("a", "CAACGT"), ("b", "ACGTTG"), ("c", "CAACGT")]))
     assert d == {"b": "a", "c": "a"}
+
+
+def test_iupac_codes_are_complemented():
+    # R (A/G) complements to Y (C/T): YACGTT is the reverse complement of AACGTR,
+    # RACGTT is not
+    d = find_duplicates([("a", "AACGTR"), ("b", "RACGTT"), ("c", "YACGTT")])
+    assert d == {"c": "a"}
 
 
 @pytest.mark.parametrize("threads", [1, 2])
@@ -90,6 +97,37 @@ def test_repeated_record_id_keeps_the_first_record(tmp_path, run_cli):
     assert list(df["duplicate_of"]) == ["", "x"]
     assert list(df["kept"]) == [True, False]
     assert _fasta_records(out / "filtered_sequences.fasta") == [("x", X)]
+
+
+@pytest.mark.parametrize("threads", [1, 2])
+def test_remove_duplicates_keeps_first_copy_passing_filters(tmp_path, run_cli, threads):
+    # the first copy is soft-masked and fails --max-mask; the second copy passes
+    # and is kept; the third copy passes too but is a duplicate of a kept copy
+    fasta = _write_fasta(tmp_path / "baits.fasta",
+                         [("x_masked", X.lower()), ("x", X), ("x_rc", X_RC), ("y", Y)])
+    out = tmp_path / "out"
+    df = _stats(run_cli, fasta, out, "-f", "--max-mask", "10", "--remove-duplicates", threads=threads)
+
+    assert list(df["duplicate_of"]) == ["", "x_masked", "x_masked", ""]
+    assert list(df["kept"]) == [False, True, False, True]
+    assert [n for n, _ in _fasta_records(out / "filtered_sequences.fasta")] == ["x", "y"]
+
+
+def test_remove_duplicates_when_no_copy_passes(tmp_path, run_cli):
+    fasta = _write_fasta(tmp_path / "baits.fasta", [("x1", X.lower()), ("x2", X.lower()), ("y", Y)])
+    out = tmp_path / "out"
+    df = _stats(run_cli, fasta, out, "-f", "--max-mask", "10", "--remove-duplicates")
+
+    assert list(df["duplicate_of"]) == ["", "x1", ""]
+    assert list(df["kept"]) == [False, False, True]
+    assert [n for n, _ in _fasta_records(out / "filtered_sequences.fasta")] == ["y"]
+
+
+def test_summary_duplicate_count_has_thousands_separator(tmp_path):
+    results = [{"kept": False, "duplicate_of": "" if i == 0 else "a"} for i in range(1235)]
+    path = tmp_path / "summary.txt"
+    SequenceStatsCalculator()._export_summary(results, path)
+    assert SUMMARY_LINE + "1,234\n" in path.read_text()
 
 
 def test_plot_default_columns_skip_duplicate_of():

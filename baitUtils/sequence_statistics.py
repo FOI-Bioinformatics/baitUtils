@@ -16,12 +16,22 @@ import gzip
 from pathlib import Path
 from typing import Dict, List, Any, Iterable, Optional, Tuple
 from Bio import SeqIO
+from Bio.Seq import Seq
 
 from baitUtils._version import __version__
 from baitUtils import sequence_analysis
 from baitUtils.cli_utils import InputError, add_argument, add_logging_arguments, logging_kwargs, positive_int
 from baitUtils.logging_utils import ensure_logging
 from baitUtils.sequence_analysis import SequenceAnalyzer
+
+
+def _duplicate_key(sequence: str) -> str:
+    """
+    The same key for a sequence and its reverse complement, case ignored.
+    IUPAC ambiguity codes are complemented (R and Y, K and M, ...).
+    """
+    upper = sequence.upper()
+    return min(upper, str(Seq(upper).reverse_complement()))
 
 
 def _first_occurrences(records: Iterable[Tuple[str, str]]) -> List[str]:
@@ -32,8 +42,7 @@ def _first_occurrences(records: Iterable[Tuple[str, str]]) -> List[str]:
     first_ids: Dict[str, str] = {}
     duplicate_of = []
     for seq_id, sequence in records:
-        upper = sequence.upper()
-        key = min(upper, sequence_analysis.reverse_complement(upper))
+        key = _duplicate_key(sequence)
         duplicate_of.append(first_ids.get(key, ''))
         first_ids.setdefault(key, seq_id)
     return duplicate_of
@@ -171,7 +180,8 @@ class SequenceStatsCalculator:
             input_file: Path to input FASTA file
             seq_filter: Optional sequence filter
             sample_size: Optional number of sequences to sample
-            remove_duplicates: Mark duplicate baits as not kept
+            remove_duplicates: Among copies of one sequence (or its reverse
+                complement), keep only the first copy that passes the filters
             
         Returns:
             List of sequence statistics dictionaries
@@ -189,11 +199,19 @@ class SequenceStatsCalculator:
                               or seq_filter.passes_filters(result.get('original_sequence', ''), result))
         
         # Both processing paths return results in input order, so duplicates
-        # are matched to rows by position (record IDs need not be unique)
+        # are matched to rows by position (record IDs need not be unique).
+        # duplicate_of names the first earlier copy whether or not it passes the
+        # filters; --remove-duplicates keeps the first copy that passes.
         for result, first_id in zip(results, _first_occurrences(sequences)):
             result['duplicate_of'] = first_id
-            if remove_duplicates and first_id:
-                result['kept'] = False
+        if remove_duplicates:
+            kept_keys = set()
+            for result, (_, sequence) in zip(results, sequences):
+                key = _duplicate_key(sequence)
+                if key in kept_keys:
+                    result['kept'] = False
+                elif result['kept']:
+                    kept_keys.add(key)
         
         return results
     
@@ -320,7 +338,7 @@ class SequenceStatsCalculator:
             f.write(f"Total sequences analyzed: {total_sequences:,}\n")
             f.write(f"Sequences kept: {kept_sequences:,}\n")
             f.write(f"Sequences filtered out: {filtered_out:,}\n")
-            f.write(f"Duplicate baits (identical or reverse complement): {duplicates}\n")
+            f.write(f"Duplicate baits (identical or reverse complement): {duplicates:,}\n")
             if total_sequences > 0:
                 f.write(f"Filter success rate: {kept_sequences/total_sequences*100:.1f}%\n\n")
             
@@ -395,8 +413,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                  help='Maximum percentage of masked (lowercase) bases')
     
     parser.add_argument('--remove-duplicates', dest='remove_duplicates', action='store_true',
-                        help='Mark baits whose sequence or reverse complement (case ignored) occurs '
-                             'earlier in the input as not kept; use -f to write the filtered FASTA')
+                        help='Among baits with the same sequence or reverse complement (case '
+                             'ignored), keep only the first that passes the other filters; use -f '
+                             'to write the filtered FASTA')
     
     # Processing options
     add_argument(parser, '-p', '--threads', dest='threads', type=positive_int,
