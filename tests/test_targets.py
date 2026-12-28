@@ -98,6 +98,39 @@ def test_missing_bed_is_input_error(tmp_path):
         read_target_mask(tmp_path / "not.bed", {"r": 100})
 
 
+def test_negative_start_is_input_error(tmp_path):
+    bed = _bed(tmp_path, "# header", "r\t-5\t20")
+    with pytest.raises(InputError) as exc:
+        read_target_mask(bed, {"r": 100})
+    assert "line 2" in str(exc.value) and "negative" in str(exc.value) and str(bed) in str(exc.value)
+
+
+def test_zero_target_bases_is_input_error(tmp_path):
+    # reference naming mismatch (1 versus chr1): no row falls on a known reference
+    rows = [f"{i}\t0\t100" for i in range(1, 13)]
+    bed = _bed(tmp_path, *rows)
+    with pytest.raises(InputError) as exc:
+        read_target_mask(bed, {"chr1": 1000, "chr2": 1000})
+    message = str(exc.value)
+    assert str(bed) in message and "no target bases" in message
+    named = sorted(str(i) for i in range(1, 13))
+    assert ", ".join(named[:10]) in message and named[10] not in message.split(":")[-1].split(", ")
+
+
+def test_bed_without_rows_is_input_error(tmp_path):
+    bed = _bed(tmp_path, "track name=x", "# only headers")
+    with pytest.raises(InputError, match="no target bases"):
+        read_target_mask(bed, {"r": 100})
+
+
+def test_bed_with_byte_order_mark(tmp_path):
+    bed = tmp_path / "bom.bed"
+    bed.write_bytes(b"\xef\xbb\xbftrack name=x\nr\t10\t20\n")
+    assert int(read_target_mask(bed, {"r": 100})["r"].sum()) == 10
+    bed.write_bytes(b"\xef\xbb\xbfr\t10\t20\n")
+    assert int(read_target_mask(bed, {"r": 100})["r"].sum()) == 10
+
+
 def test_n_masks_case_insensitive():
     masks = n_masks({"a": "ACnNGT", "b": "ACGT"})
     assert masks["a"].tolist() == [False, False, True, True, False, False]
@@ -253,6 +286,48 @@ def test_check_malformed_bed_is_one_line_error(dataset, tmp_path, run_cli, capsy
     assert exc.value.code == 1
     err = capsys.readouterr().err
     assert "line 1" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("command", ["check", "fill"])
+def test_check_fill_zero_target_bases_is_one_line_error(dataset, tmp_path, run_cli, capsys, command):
+    bed = _bed(tmp_path, "A\t0\t2000", "B\t0\t100")    # the references are chrA and chrB
+    out = ["--output", tmp_path / "sel.txt"] if command == "fill" else []
+    with pytest.raises(SystemExit) as exc:
+        run_cli([command, "--alignments", dataset["psl"], "--reference", dataset["reference"],
+                 "--targets", bed, "--longest-uncovered-out", tmp_path / "unc.tsv", *out])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "no target bases" in err and "A, B" in err and "Traceback" not in err
+    assert not (tmp_path / "unc.tsv").exists() and not (tmp_path / "sel.txt").exists()
+
+
+def test_evaluate_zero_target_bases_exits_before_mapping(dataset, tmp_path, run_cli, fake_pblat, capsys,
+                                                         monkeypatch):
+    import baitUtils.evaluate as evaluate
+
+    calls = []
+    monkeypatch.setattr(evaluate, "run_mapper", lambda *a, **k: calls.append(a))
+    bed = _bed(tmp_path, "A\t0\t2000")
+    with pytest.raises(SystemExit) as exc:
+        _evaluate(run_cli, dataset, tmp_path / "eval", "--targets", bed)
+    assert exc.value.code == 1 and calls == []
+    assert "no target bases" in capsys.readouterr().err
+
+
+def test_compare_zero_target_bases_exits_before_mapping(dataset, tmp_path, run_cli, fake_pblat, capsys,
+                                                        monkeypatch):
+    import baitUtils.comparative_analyzer as comparative_analyzer
+
+    calls = []
+    monkeypatch.setattr(comparative_analyzer, "run_mapper", lambda *a, **k: calls.append(a))
+    bed = _bed(tmp_path, "A\t0\t2000")
+    with pytest.raises(SystemExit) as exc:
+        run_cli(["compare", "-r", dataset["reference"], "-o", tmp_path / "cmp", "--plot-dpi", "50",
+                 "--targets", bed,
+                 "--sets", f"Full:{dataset['baits']}", f"Subset:{dataset['baits_subset']}"])
+    assert exc.value.code == 1 and calls == []
+    err = capsys.readouterr().err
+    assert "no target bases" in err and "Traceback" not in err
 
 
 def test_fill_with_targets_cli(dataset, tmp_path, run_cli):

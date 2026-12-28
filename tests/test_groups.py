@@ -57,6 +57,12 @@ def test_malformed_groups_is_input_error(tmp_path, row, words):
         assert word in str(exc.value)
 
 
+def test_groups_file_with_byte_order_mark(tmp_path):
+    path = tmp_path / "bom.tsv"
+    path.write_bytes(b"\xef\xbb\xbfchrA\tg1\n")
+    assert read_groups(path, ["chrA", "chrB"]) == {"chrA": "g1", "chrB": "ungrouped"}
+
+
 def test_missing_groups_file_is_input_error(tmp_path):
     with pytest.raises(InputError, match="not.tsv"):
         read_groups(tmp_path / "not.tsv", ["chrA"])

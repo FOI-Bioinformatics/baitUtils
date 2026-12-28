@@ -36,14 +36,15 @@ def read_groups(path: Path, reference_ids: Iterable[str]) -> Dict[str, str]:
     Empty lines and lines starting with '#' are skipped, and columns after
     the second are not used. Rows naming ids not in reference_ids are
     ignored with one warning. A line without a tab, an empty id or group, or
-    a reference listed with two different groups is an input error.
+    a reference listed with two different groups is an input error. A
+    leading byte order mark is skipped.
     """
     reference_ids = list(reference_ids)
     known = set(reference_ids)
     listed: Dict[str, str] = {}
     ignored = 0
     try:
-        with open(path) as handle:
+        with open(path, encoding="utf-8-sig") as handle:
             for lineno, line in enumerate(handle, start=1):
                 if not line.strip() or line.lstrip().startswith("#"):
                     continue

@@ -106,13 +106,16 @@ def read_target_mask(bed: Union[str, Path], lengths: Dict[str, int]) -> Dict[str
     target or not, and intervals are clipped to [0, length). References
     absent from the BED have no target bases. Rows on references not in
     lengths are ignored with one warning. A row with fewer than three
-    fields, a non-integer coordinate or start > end is an input error.
+    fields, a non-integer coordinate, a negative start or start > end is an
+    input error, and so is a BED that gives no target base on any reference
+    in lengths (for example 1 versus chr1 naming). A leading byte order
+    mark is skipped.
     """
     masks = {ref: np.zeros(n, dtype=bool) for ref, n in lengths.items()}
     ignored = 0
     unknown_refs = set()
     try:
-        with open(bed) as handle:
+        with open(bed, encoding="utf-8-sig") as handle:
             for lineno, line in enumerate(handle, start=1):
                 fields = line.split()
                 if not fields or fields[0].startswith("#") or fields[0] in _BED_HEADERS:
@@ -126,6 +129,8 @@ def read_target_mask(bed: Union[str, Path], lengths: Dict[str, int]) -> Dict[str
                 except ValueError:
                     raise InputError(f"{bed} line {lineno}: start and end must be integer "
                                      f"coordinates, found '{fields[1]}' and '{fields[2]}'") from None
+                if start < 0:
+                    raise InputError(f"{bed} line {lineno}: start {start} is negative")
                 if start > end:
                     raise InputError(f"{bed} line {lineno}: start {start} is greater than end {end}")
                 mask = masks.get(ref)
@@ -140,6 +145,11 @@ def read_target_mask(bed: Union[str, Path], lengths: Dict[str, int]) -> Dict[str
         raise InputError(f"Cannot read target BED {bed}: {e.strerror or e}") from None
     except UnicodeDecodeError:
         raise InputError(f"Cannot read target BED {bed}: not a text file") from None
+    if not any(mask.any() for mask in masks.values()):
+        detail = (f"; its references are not in the reference FASTA: {', '.join(sorted(unknown_refs)[:10])}"
+                  + (f" and {len(unknown_refs) - 10} more" if len(unknown_refs) > 10 else "")
+                  if unknown_refs else "")
+        raise InputError(f"Target BED {bed} gives no target bases on the reference sequences{detail}")
     if ignored:
         logger.warning(f"Ignored {ignored} {_plural(ignored, 'row')} of {bed} on {len(unknown_refs)} "
                        f"{_plural(len(unknown_refs), 'reference')} not in the reference FASTA: "
