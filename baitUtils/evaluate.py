@@ -22,6 +22,7 @@ import shutil
 from baitUtils._version import __version__
 from baitUtils.cli_utils import add_logging_arguments, logging_kwargs, positive_float, positive_int, non_negative_int, percent
 from baitUtils.logging_utils import ensure_logging
+from baitUtils.coverage_engine import read_reference, read_target_mask
 from baitUtils.coverage_stats import CoverageAnalyzer
 from baitUtils.coverage_viz import CoverageVisualizer
 from baitUtils.json_export import write_json, tool_versions, arguments_record
@@ -109,6 +110,15 @@ def add_arguments(parser):
     )
     
     # Coverage analysis parameters
+    parser.add_argument(
+        '--targets',
+        type=Path,
+        default=None,
+        metavar='BED',
+        help='BED file of target regions (0-based, half-open). Coverage breadth, mean depth and gaps '
+             'over the target bases are reported in addition to the whole-reference statistics, '
+             'which are unchanged (default: none)'
+    )
     parser.add_argument(
         '--min-coverage',
         type=positive_float,
@@ -213,6 +223,14 @@ def main(args):
     if args.minimap2_preset is None:
         args.minimap2_preset = 'sr'
     
+    # Target regions are read before mapping, so that a malformed BED stops the run early
+    reference_sequences = None
+    target_mask = None
+    if args.targets:
+        reference_sequences = read_reference(args.reference)
+        target_mask = read_target_mask(args.targets,
+                                       {ref: len(seq) for ref, seq in reference_sequences.items()})
+    
     # Create output directory
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -241,7 +259,9 @@ def main(args):
             oligos_file=args.input,
             strand=args.strand,
             max_hits=args.max_hits,
-            identity_tiers=args.identity_tiers
+            identity_tiers=args.identity_tiers,
+            reference_sequences=reference_sequences,
+            target_mask=target_mask
         )
         
         coverage_stats = analyzer.analyze()
@@ -492,6 +512,18 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
                         f"excluding N {row['coverage_breadth_non_n']:.1f}%, "
                         f"mean depth {row['mean_depth']:.2f}x\n")
             f.write("\n")
+        
+        targets = coverage_stats.get('targets')
+        if targets:
+            f.write("=== Target regions ===\n")
+            f.write("Over the bases inside the target BED; gap analysis, reference analysis and\n")
+            f.write("the quality score are computed over whole references.\n")
+            f.write(f"Target bases: {targets['target_bases']:,} bp\n")
+            f.write(f"Coverage breadth: {targets['coverage_breadth']:.1f}%\n")
+            f.write(f"Coverage breadth excluding N: {targets['coverage_breadth_non_n']:.1f}%\n")
+            f.write(f"Mean coverage depth: {targets['mean_depth']:.2f}x\n")
+            f.write(f"Uncovered stretches (any length, N excluded): {targets['gap_count']:,} "
+                    f"({targets['gap_bases']:,} bp)\n\n")
     
     # Gap analysis report
     gap_file = output_dir / "gap_analysis.txt"

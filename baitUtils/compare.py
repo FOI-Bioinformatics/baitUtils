@@ -113,6 +113,15 @@ def add_arguments(parser):
     
     # Coverage analysis parameters
     parser.add_argument(
+        '--targets',
+        type=Path,
+        default=None,
+        metavar='BED',
+        help='BED file of target regions (0-based, half-open). Coverage breadth, mean depth and gaps '
+             'over the target bases are reported in addition to the whole-reference statistics, '
+             'which are unchanged (default: none)'
+    )
+    parser.add_argument(
         '--min-coverage',
         type=positive_float,
         default=1.0,
@@ -228,6 +237,7 @@ def main(args):
         gap_extend=args.gap_extend,
         reference_analysis_window=args.reference_analysis_window,
         temp_dir=args.temp_dir,
+        targets=args.targets,
     )
     
     # Add each oligo set for analysis

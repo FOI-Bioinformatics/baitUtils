@@ -5,7 +5,9 @@ gap_filling.py
 
 The fill command: select a bait subset that covers the reference. Depth is
 computed with the numpy coverage engine (coverage_engine.py) and baits are
-chosen by lazy marginal gain (gap_filling_algorithm.select_baits).
+chosen by lazy marginal gain (gap_filling_algorithm.select_baits). Only
+bases that are not N, and with --targets lie in a target region, count as
+uncovered.
 """
 
 import argparse
@@ -29,7 +31,7 @@ from baitUtils.coverage_analysis import (
     write_coverage_outputs,
 )
 from baitUtils.coverage_engine import depth_arrays, read_reference, uncovered_regions
-from baitUtils.coverage_evaluation import add_coverage_arguments
+from baitUtils.coverage_evaluation import add_coverage_arguments, assessed_mask, uncovered_summary
 from baitUtils.gap_filling_algorithm import SelectionResult, select_baits
 from baitUtils.logging_utils import ensure_logging
 
@@ -56,7 +58,8 @@ def check_paths(args) -> None:
     """
     if args.baits and not Path(args.baits).is_file():
         raise InputError(f"Bait FASTA not found: {args.baits}")
-    inputs = [p for p in (args.alignments, args.reference, args.baits, args.forced_oligos) if p]
+    inputs = [p for p in (args.alignments, args.reference, args.baits, args.forced_oligos,
+                          args.targets) if p]
     seen = {Path(p).resolve(): p for p in inputs}
     for out in _output_paths(args):
         key = Path(out).resolve()
@@ -127,6 +130,7 @@ def run_fill(args) -> None:
     reference = read_reference(args.reference)
     lengths = {ref: len(seq) for ref, seq in reference.items()}
     logging.info(f"Loaded {len(reference)} reference sequences")
+    mask = assessed_mask(args, reference)
 
     hits = load_filtered_hits(args)
     mappings = build_mappings(hits, lengths, args.reference)
@@ -151,7 +155,7 @@ def run_fill(args) -> None:
     _, before = uncovered_regions(
         depth_arrays((m for ms in mappings.values() for m in ms if m.oligo_id in forced),
                      lengths),
-        args.min_coverage)
+        args.min_coverage, mask)
     result = select_baits(
         mappings, lengths,
         min_coverage=args.min_coverage,
@@ -160,17 +164,16 @@ def run_fill(args) -> None:
         max_baits=args.max_baits,
         forced=forced & candidates,
         sequences=reference,
+        mask=mask,
     )
-    regions, after = uncovered_regions(result.depth, args.min_coverage)
+    regions, after = uncovered_regions(result.depth, args.min_coverage, mask)
 
     selected_ids = write_selection_outputs(args, result, mappings, forced)
     write_coverage_outputs(args, result.depth, regions, reference)
 
-    total_bases = sum(lengths.values())
-    pct = f" ({after / total_bases * 100:.1f}%)" if total_bases else ""
     logging.info(f"Selected {len(selected_ids)} oligos ({len(forced)} forced); "
                  f"uncovered bases before selection (forced only): {before:,}, "
-                 f"after: {after:,}{pct}; stop reason: {result.stop_reason}")
+                 f"after: {uncovered_summary(after, mask)}; stop reason: {result.stop_reason}")
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

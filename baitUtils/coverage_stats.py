@@ -18,10 +18,9 @@ from datetime import datetime
 
 from baitUtils.cli_utils import InputError
 from baitUtils.coverage_engine import (  # noqa: F401  (find_gap_intervals re-exported)
-    breadth_by_identity, depth_arrays, find_gap_intervals, mappings_from_hits, read_reference,
+    breadth_by_identity, depth_arrays, find_gap_intervals, mappings_from_hits, n_masks, read_reference,
 )
 from baitUtils.mapping_utils import SequenceLoader, parse_alignments, build_hit_table
-from baitUtils.sequence_features import encode
 
 
 
@@ -41,6 +40,7 @@ class CoverageAnalyzer:
         max_hits: Optional[int] = None,
         reference_sequences: Optional[Dict[str, str]] = None,
         identity_tiers: Optional[Sequence[float]] = None,
+        target_mask: Optional[Dict[str, np.ndarray]] = None,
     ):
         """
         Initialize the coverage analyzer.
@@ -61,6 +61,10 @@ class CoverageAnalyzer:
             identity_tiers: Minimum percent identities at which coverage is
                 also reported (coverage_by_identity); the other statistics
                 use min_identity only
+            target_mask: Target regions ({id: bool array}, True inside a
+                target, from coverage_engine.read_target_mask); coverage
+                over them is reported under stats['targets']. The other
+                statistics stay computed over whole references
         """
         self.psl_file = Path(psl_file)
         self.reference_file = Path(reference_file)
@@ -72,6 +76,7 @@ class CoverageAnalyzer:
         self.min_identity = min_identity
         self.min_length = min_length
         self.identity_tiers = list(identity_tiers or [])
+        self.target_mask = target_mask
         
         # Data storage
         self._given_sequences = reference_sequences
@@ -116,7 +121,7 @@ class CoverageAnalyzer:
                     'sequence': sequence,
                     'length': len(sequence)
                 }
-                self.n_masks[ref_id] = encode(sequence) == 4
+            self.n_masks = n_masks(sequences)
             
             total_length = sum(ref['length'] for ref in self.reference_sequences.values())
             logging.info(f"Loaded {len(self.reference_sequences)} reference sequences "
@@ -222,6 +227,9 @@ class CoverageAnalyzer:
         # Coverage breadth statistics
         self._calculate_breadth_statistics()
         
+        # Coverage over the target regions, if any
+        self._calculate_target_statistics()
+        
         # Coverage uniformity statistics
         self._calculate_uniformity_statistics()
         
@@ -319,6 +327,41 @@ class CoverageAnalyzer:
         self.stats['target_coverage_breadth'] = (
             (target_covered / total_bases * 100.0) if total_bases > 0 else 0.0
         )
+    
+    def _calculate_target_statistics(self) -> None:
+        """
+        Coverage over the bases inside the target regions: breadth over all
+        target bases and over target bases that are not N, mean depth, and
+        the uncovered stretches of target sequence that is not N (gaps of
+        any length, clipped at target ends). None without targets.
+        """
+        if self.target_mask is None:
+            self.stats['targets'] = None
+            return
+        target_bases = covered = assessable = covered_non_n = gap_count = gap_bases = 0
+        depth_sum = 0
+        for ref_id, cov_array in self.coverage_arrays.items():
+            target = self.target_mask.get(ref_id)
+            if target is None or not target.any():
+                continue
+            above = cov_array >= self.min_coverage
+            in_target_non_n = target & ~self.n_masks[ref_id]
+            target_bases += int(target.sum())
+            covered += int((above & target).sum())
+            assessable += int(in_target_non_n.sum())
+            covered_non_n += int((above & in_target_non_n).sum())
+            depth_sum += int(cov_array[target].sum(dtype=np.int64))
+            gaps = find_gap_intervals(cov_array, self.min_coverage, ~in_target_non_n)
+            gap_count += len(gaps)
+            gap_bases += sum(end - start for start, end in gaps)
+        self.stats['targets'] = {
+            'target_bases': target_bases,
+            'coverage_breadth': covered / target_bases * 100.0 if target_bases else 0.0,
+            'coverage_breadth_non_n': covered_non_n / assessable * 100.0 if assessable else 0.0,
+            'mean_depth': depth_sum / target_bases if target_bases else 0.0,
+            'gap_count': gap_count,
+            'gap_bases': gap_bases,
+        }
     
     def _calculate_uniformity_statistics(self) -> None:
         """Calculate coverage uniformity statistics."""

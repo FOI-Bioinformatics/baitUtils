@@ -6,7 +6,8 @@ coverage_engine.py
 Shared numpy coverage engine: reference loading, hit-to-mapping conversion,
 per-reference depth arrays, uncovered intervals and run-length depth. Used
 by check, fill, evaluate and compare, so that every command computes depth
-the same way. Coordinates are 0-based, half-open (BED convention).
+the same way. Also the masks of N bases and of target regions read from BED.
+Coordinates are 0-based, half-open (BED convention).
 """
 
 import logging
@@ -18,6 +19,7 @@ import numpy as np
 from Bio import SeqIO
 
 from baitUtils.cli_utils import InputError
+from baitUtils.sequence_features import encode
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,71 @@ def read_reference(fasta_path: Union[str, Path]) -> Dict[str, str]:
 
 def _plural(n: int, noun: str) -> str:
     return noun if n == 1 else noun + "s"
+
+
+def n_masks(reference: Dict[str, str]) -> Dict[str, np.ndarray]:
+    """
+    Boolean array per reference, True at N (either case). As in evaluate,
+    every code other than A, C, G and T counts as N, so IUPAC ambiguity
+    codes are treated like N.
+    """
+    return {ref: encode(seq) == 4 for ref, seq in reference.items()}
+
+
+_BED_HEADERS = ("track", "browser")
+
+
+def read_target_mask(bed: Union[str, Path], lengths: Dict[str, int]) -> Dict[str, np.ndarray]:
+    """
+    Target regions from a BED file as one boolean array per reference in
+    lengths, True inside a target.
+
+    Fields are separated by tabs or spaces; only the first three (reference,
+    start, end) are used, 0-based and half-open. Empty lines, lines starting
+    with '#' and lines whose first field is 'track' or 'browser' are headers.
+    Overlapping and adjacent rows are merged, since a base is either in a
+    target or not, and intervals are clipped to [0, length). References
+    absent from the BED have no target bases. Rows on references not in
+    lengths are ignored with one warning. A row with fewer than three
+    fields, a non-integer coordinate or start > end is an input error.
+    """
+    masks = {ref: np.zeros(n, dtype=bool) for ref, n in lengths.items()}
+    ignored = 0
+    unknown_refs = set()
+    try:
+        with open(bed) as handle:
+            for lineno, line in enumerate(handle, start=1):
+                fields = line.split()
+                if not fields or fields[0].startswith("#") or fields[0] in _BED_HEADERS:
+                    continue
+                if len(fields) < 3:
+                    raise InputError(f"{bed} line {lineno}: expected at least 3 fields "
+                                     f"(reference, start, end), found {len(fields)}")
+                ref, start, end = fields[0], fields[1], fields[2]
+                try:
+                    start, end = int(start), int(end)
+                except ValueError:
+                    raise InputError(f"{bed} line {lineno}: start and end must be integer "
+                                     f"coordinates, found '{fields[1]}' and '{fields[2]}'") from None
+                if start > end:
+                    raise InputError(f"{bed} line {lineno}: start {start} is greater than end {end}")
+                mask = masks.get(ref)
+                if mask is None:
+                    ignored += 1
+                    unknown_refs.add(ref)
+                    continue
+                start, end = max(0, start), min(mask.size, end)
+                if end > start:
+                    mask[start:end] = True
+    except OSError as e:
+        raise InputError(f"Cannot read target BED {bed}: {e.strerror or e}") from None
+    except UnicodeDecodeError:
+        raise InputError(f"Cannot read target BED {bed}: not a text file") from None
+    if ignored:
+        logger.warning(f"Ignored {ignored} {_plural(ignored, 'row')} of {bed} on {len(unknown_refs)} "
+                       f"{_plural(len(unknown_refs), 'reference')} not in the reference FASTA: "
+                       f"{', '.join(sorted(unknown_refs)[:10])}")
+    return masks
 
 
 def mappings_from_hits(hits: Iterable, lengths: Dict[str, int]) -> Mappings:
@@ -182,13 +249,27 @@ def find_gap_intervals(coverage_array: np.ndarray, min_coverage: float = 1.0,
 
 
 def uncovered_regions(
-    depth: Dict[str, np.ndarray], min_coverage: float
+    depth: Dict[str, np.ndarray], min_coverage: float,
+    mask: Optional[Dict[str, np.ndarray]] = None,
 ) -> Tuple[Dict[str, List[Tuple[int, int]]], int]:
-    """Intervals with depth below min_coverage per reference, and the total base count."""
+    """
+    Intervals with depth below min_coverage per reference, and the total base count.
+
+    With mask (True at assessable positions, for example bases that are not
+    N and lie in a target) positions outside it are neither reported nor
+    counted and split the intervals; a reference absent from mask has no
+    assessable position.
+    """
     regions: Dict[str, List[Tuple[int, int]]] = {}
     total = 0
     for ref, arr in depth.items():
-        intervals = find_gap_intervals(arr, min_coverage)
+        if mask is None:
+            excluded = None
+        elif ref in mask:
+            excluded = ~np.asarray(mask[ref], dtype=bool)
+        else:
+            continue
+        intervals = find_gap_intervals(arr, min_coverage, excluded)
         if intervals:
             regions[ref] = intervals
             total += sum(e - s for s, e in intervals)

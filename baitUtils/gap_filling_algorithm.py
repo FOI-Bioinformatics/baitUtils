@@ -38,7 +38,7 @@ class SelectionResult:
     gains: Dict[str, int]           # bait ID -> depth deficit it closed when chosen
     forced: Set[str]                # forced IDs found among the candidate mappings
     depth: Dict[str, np.ndarray]    # final depth with all selected baits
-    uncovered_bases: int            # bases with final depth < min_coverage
+    uncovered_bases: int            # bases (inside mask, if given) with final depth < min_coverage
     stop_reason: str                # "complete" | "budget" | "no_gain"
 
 
@@ -114,6 +114,7 @@ def select_baits(
     max_baits: Optional[int] = None,
     forced: Iterable[str] = (),
     sequences: Optional[Dict[str, str]] = None,
+    mask: Optional[Dict[str, np.ndarray]] = None,
 ) -> SelectionResult:
     """
     Select baits by lazy greedy marginal gain until coverage is complete,
@@ -132,6 +133,12 @@ def select_baits(
       overlap, a position is credited only for the depth it still lacks.
       Depth is an integer, so a fractional min_coverage of 1.5 treats
       depth 1 as uncovered.
+    - Mask: with mask (one boolean array per reference, True at assessable
+      positions, for example bases that are not N and lie in a target) only
+      positions inside it count, both in the gain and in uncovered_bases; a
+      reference absent from mask has no assessable position. A bait whose
+      blocks lie only outside the mask has gain 0 and is not selected.
+      Without mask every position counts.
     - Spacing: for each mapping of the bait with positive gain, the nearest
       start of an already selected mapping on the same reference (forced
       baits included) must be at least spacing bp away. A bait that fails
@@ -146,14 +153,15 @@ def select_baits(
       not found are reported in one warning.
     - Budget: max_baits counts non-forced baits only.
     - Stop rules: selection stops when no bait has gain >= min_contribution
-      (stop_reason "complete" if no uncovered base is left, otherwise
-      "no_gain") or when max_baits non-forced baits are selected ("budget",
-      unless coverage is complete).
+      (stop_reason "complete" if no assessable base is below min_coverage,
+      otherwise "no_gain") or when max_baits non-forced baits are selected
+      ("budget", unless coverage is complete).
 
-    A bait's gain cannot increase as depth grows, so gains are evaluated
-    lazily: a heap holds the last computed gain of each bait as an upper
-    bound, and a bait is accepted only when its recomputed key still ranks
-    first. Coordinates are 0-based, half-open.
+    A bait's gain cannot increase as depth grows (the mask does not change
+    during the run), so gains are evaluated lazily: a heap holds the last
+    computed gain of each bait as an upper bound, and a bait is accepted
+    only when its recomputed key still ranks first. Coordinates are
+    0-based, half-open.
     """
     if isinstance(forced, str):
         forced = [forced]
@@ -163,10 +171,25 @@ def select_baits(
     starts: Dict[str, List[int]] = defaultdict(list)
     # Depth is an integer, so depth < min_coverage equals depth < ceil(min_coverage).
     threshold = math.ceil(min_coverage)
+    assess: Optional[Dict[str, np.ndarray]] = None
+    if mask is not None:
+        assess = {}
+        for ref, n in lengths.items():
+            arr = mask.get(ref)
+            arr = np.zeros(n, dtype=bool) if arr is None else np.asarray(arr, dtype=bool)
+            if arr.shape != (n,):
+                raise ValueError(f"mask for {ref} has length {arr.size}, reference length {n}")
+            assess[ref] = arr
 
     def mapping_gains(bait: str) -> List[int]:
+        if assess is None:
+            return [
+                sum(int(np.count_nonzero(depth[ref][s:e] < threshold)) for s, e in blocks)
+                for ref, _start, _end, blocks in baits[bait]
+            ]
         return [
-            sum(int(np.count_nonzero(depth[ref][s:e] < threshold)) for s, e in blocks)
+            sum(int(np.count_nonzero((depth[ref][s:e] < threshold) & assess[ref][s:e]))
+                for s, e in blocks)
             for ref, _start, _end, blocks in baits[bait]
         ]
 
@@ -181,6 +204,8 @@ def select_baits(
             for s, e in blocks:
                 mult[s - lo:e - lo] += 1
             deficit = np.maximum(threshold - depth[ref][lo:hi], 0)
+            if assess is not None:
+                deficit = np.where(assess[ref][lo:hi], deficit, 0)
             total += int(np.minimum(mult, deficit).sum())
         return total
 
@@ -247,7 +272,11 @@ def select_baits(
         gains[bait] = g
         n_new += 1
 
-    uncovered = sum(int(np.count_nonzero(arr < threshold)) for arr in depth.values())
+    if assess is None:
+        uncovered = sum(int(np.count_nonzero(arr < threshold)) for arr in depth.values())
+    else:
+        uncovered = sum(int(np.count_nonzero((arr < threshold) & assess[ref]))
+                        for ref, arr in depth.items())
     if uncovered == 0:
         stop_reason = "complete"
     elif max_baits is not None and n_new >= max_baits:

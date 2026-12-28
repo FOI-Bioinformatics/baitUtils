@@ -110,6 +110,7 @@ class InteractiveReportGenerator:
         self._create_executive_summary()
         self._create_coverage_overview()
         self._create_identity_tier_section()
+        self._create_target_section()
         self._create_per_reference_section()
         self._create_gap_analysis_section()
         self._create_quality_assessment()
@@ -249,6 +250,23 @@ class InteractiveReportGenerator:
             ["Minimum identity (%)", "Baits", "Breadth (%)", "Breadth, non-N (%)", "Mean depth"],
             rows, numeric={0, 1, 2, 3, 4}, css="compact")
         self._section("identity", "Coverage by minimum identity", table)
+
+    def _create_target_section(self) -> None:
+        t = self.coverage_stats.get('targets')
+        if not t:
+            return
+        rows = [[_num(t['target_bases']), _num(t['coverage_breadth'], "{:.1f}"),
+                 _num(t['coverage_breadth_non_n'], "{:.1f}"), _num(t['mean_depth'], "{:.2f}"),
+                 _num(t['gap_count']), _num(t['gap_bases'])]]
+        table = self._table(
+            "Coverage over the bases inside the target regions given with --targets, at the minimum depth "
+            f"of {self._params.get('min_coverage', 1)}x. Uncovered stretches are runs of target bases that "
+            "are not N, of any length, cut at target ends. Gap analysis, reference analysis and the quality "
+            "score in the rest of the report are computed over whole references.",
+            ["Target bases", "Breadth (%)", "Breadth, non-N (%)", "Mean depth", "Uncovered stretches",
+             "Uncovered bases"],
+            rows, numeric={0, 1, 2, 3, 4, 5}, css="compact")
+        self._section("targets", "Target regions", table)
 
     def _create_per_reference_section(self) -> None:
         per_ref = self.coverage_stats.get('per_reference', {}) or {}

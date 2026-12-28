@@ -18,7 +18,7 @@ from pathlib import Path
 from dataclasses import dataclass
 import tempfile
 
-from baitUtils.coverage_engine import read_reference
+from baitUtils.coverage_engine import read_reference, read_target_mask
 from baitUtils.coverage_stats import CoverageAnalyzer
 from baitUtils.mapping_utils import run_mapper
 from baitUtils.gap_analysis import GapAnalyzer
@@ -72,7 +72,8 @@ class ComparativeAnalyzer:
                  threads: int = 1, mapper: str = 'pblat', minimap2_preset: str = 'sr',
                  strand: str = 'both', max_hits: Optional[int] = None,
                  min_gap_size: int = 100, gap_extend: int = 0,
-                 reference_analysis_window: int = 1000, temp_dir: Optional[Path] = None):
+                 reference_analysis_window: int = 1000, temp_dir: Optional[Path] = None,
+                 targets: Optional[Path] = None):
         """
         Initialize comparative analyzer.
         
@@ -89,6 +90,9 @@ class ComparativeAnalyzer:
             min_gap_size, gap_extend: gap analysis settings
             reference_analysis_window: window size of the reference analysis
             temp_dir: parent directory for the mapping temporary directories
+            targets: BED file of target regions; coverage over them is added
+                to each set's statistics (coverage_stats['targets']). Read
+                here, before any set is mapped
         """
         self.reference_file = reference_file
         self.output_dir = Path(output_dir)
@@ -110,6 +114,10 @@ class ComparativeAnalyzer:
         self.oligo_sets: List[OligoSetResult] = []
         self.reference_analysis: Optional[Dict] = None
         self.comparison_matrix: Optional[pd.DataFrame] = None
+        self.target_mask = None
+        if targets is not None:
+            self.target_mask = read_target_mask(
+                targets, {ref: len(seq) for ref, seq in self._reference().items()})
         
         # Create output directory
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -165,7 +173,8 @@ class ComparativeAnalyzer:
             oligos_file=oligo_file,
             strand=self.strand,
             max_hits=self.max_hits,
-            reference_sequences=self._reference()
+            reference_sequences=self._reference(),
+            target_mask=self.target_mask
         )
         coverage_stats = coverage_analyzer.analyze()
         
@@ -246,6 +255,9 @@ class ComparativeAnalyzer:
                 'Total_Oligos': result.coverage_stats.get('total_oligos', 0),
                 'Mapped_Oligos': result.coverage_stats.get('mapped_oligos', 0),
             }
+            targets = result.coverage_stats.get('targets')
+            if targets is not None:
+                row['Target_Breadth_%'] = targets['coverage_breadth']
             
             # Add benchmark efficiency ratios
             if result.benchmark_results:
