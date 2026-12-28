@@ -32,7 +32,7 @@ conda create -n baitutils -c conda-forge -c bioconda python=3.12 pblat minimap2 
 conda activate baitutils
 
 # from a release: the wheel is attached to each GitHub release
-pip install https://github.com/FOI-Bioinformatics/baitUtils/releases/download/v0.8.0/baitutils-0.8.0-py3-none-any.whl
+pip install https://github.com/FOI-Bioinformatics/baitUtils/releases/download/v0.7.0/baitutils-0.7.0-py3-none-any.whl
 
 # or from a clone
 git clone https://github.com/FOI-Bioinformatics/baitUtils.git
