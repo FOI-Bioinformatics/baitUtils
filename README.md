@@ -15,7 +15,9 @@ renamed the options to kebab-case (the old spellings still work), moved the
 quality score to a 0-1 scale, redesigned the HTML reports and requires
 Python 3.12. 0.7.0 computes coverage in `check` and `fill` with numpy, so
 bedtools is no longer needed, and replaces the selection in `fill` by a
-marginal-gain selection.
+marginal-gain selection. 0.8.0 adds the `tile` command, target regions, a
+background screen, reference groups, identity tiers and duplicate reporting;
+`check` and `fill` no longer count N bases as uncovered.
 
 ## Installation
 
@@ -30,7 +32,7 @@ conda create -n baitutils -c conda-forge -c bioconda python=3.12 pblat minimap2 
 conda activate baitutils
 
 # from a release: the wheel is attached to each GitHub release
-pip install https://github.com/FOI-Bioinformatics/baitUtils/releases/download/v0.7.0/baitutils-0.7.0-py3-none-any.whl
+pip install https://github.com/FOI-Bioinformatics/baitUtils/releases/download/v0.8.0/baitutils-0.8.0-py3-none-any.whl
 
 # or from a clone
 git clone https://github.com/FOI-Bioinformatics/baitUtils.git
@@ -48,6 +50,7 @@ and scipy.
 | `stats`    | Per-bait sequence statistics and filtering                   | ViennaRNA (opt) |
 | `plot`     | Plots from a statistics table                                |                 |
 | `map`      | Map baits to a reference; per-bait hit table                 | pblat/minimap2  |
+| `tile`     | Cut sequences into candidate baits                           |                 |
 | `check`    | Coverage and uncovered regions from a PSL or PAF file        |                 |
 | `fill`     | Marginal-gain selection of baits to close gaps               |                 |
 | `evaluate` | Mapping, coverage, gaps, quality score and HTML report       | pblat/minimap2  |
@@ -109,6 +112,17 @@ all-N record) fails a filter on that value. The two energy filters need
 ViennaRNA; without it they are an error rather than ignored. `--threads` sets the number of processes (default: all CPUs but
 one); `--sample N` analyses only the first N sequences.
 
+#### Duplicate baits
+
+The column `duplicate_of` in `sequence_statistics.tsv` holds, for a bait whose
+sequence or reverse complement (case ignored) occurs earlier in the input, the
+ID of the first such bait, and is empty otherwise. `summary.txt` reports the
+count as `Duplicate baits (identical or reverse complement): N`. With
+`--remove-duplicates` these baits are marked `kept` = False; `--filter` (`-f`)
+is still needed to write `filtered_sequences.fasta`, which then leaves them
+out. Only exact matches are detected, not near-duplicates. `plot` does not
+treat `duplicate_of` as a numeric column.
+
 ### plot
 
 ```bash
@@ -158,6 +172,21 @@ threads on a very small input, and once terminated with a signal. `map`,
 `evaluate` and `compare` retry once with a single thread after a signal;
 for small inputs `--threads 1` is the safer choice.
 
+### tile
+
+```bash
+baitUtils tile -i uncovered.fasta -o candidates.fasta --length 120 --step 60
+```
+
+Cuts every record of a FASTA file (plain or `.gz`) into candidate baits of
+`--length` bases (default 120) starting at 0, `--step` (default 60), twice the
+step and so on; when these do not reach the end of the record, one more tile
+ending at the end is added. Records shorter than `--length` are skipped, as are
+tiles containing N unless `--allow-n`. IDs are `<record>_<start>_<end>`,
+0-based half-open and relative to the input record, and the sequence case is
+kept. `tile` applies no sequence filters and does not check where a tile maps;
+use `stats` and `map` for that.
+
 ### check
 
 ```bash
@@ -187,6 +216,45 @@ the regions are also written split at N runs into pieces of at least
 `--min-oligo-length`. Depth in `check` and `fill` is held in memory; with a 50 Mb reference (10 contigs) and 300k alignments, peak memory was about 1.1 GB.
 `--temp-dir` has no effect since 0.7.0 (a warning is printed) and will be
 removed in 1.0.
+
+#### N bases
+
+Since 0.8.0, `check` and `fill` treat N and the other non-ACGT (ambiguity)
+codes of the reference as `evaluate` does: they are neither covered nor
+uncovered. N runs split uncovered regions, the log reports the number of N
+bases separately, and uncovered percentages are of the assessed bases.
+`fill` can therefore stop with `complete` on a reference that contains N runs.
+Regions written by `--uncovered-fasta` contain N only when `--extend-region`
+reaches into an N run. The `--coverage-out` depth table still covers every
+reference position. No option restores the 0.7.0 behaviour.
+
+#### Target regions
+
+`--targets regions.bed` (on `check`, `fill`, `evaluate` and `compare`) reads a
+BED file of target regions: 0-based, half-open, with `track`, `browser` and `#`
+lines skipped. Intervals are clipped to the reference and merged; rows naming
+references that are not in the FASTA are ignored with one warning.
+
+```bash
+baitUtils check --alignments mapping/run-mapping.psl --reference reference.fasta \
+  --targets regions.bed --longest-uncovered-out uncovered.tsv
+```
+
+In `check` and `fill`, only target bases that are not N are assessed: they
+alone are reported as uncovered and counted in the gain of `fill`.
+`--extend-region` can extend exported sequence beyond a target, and
+`--coverage-out` is not restricted to targets.
+
+In `evaluate`, the target figures are added next to the whole-reference
+statistics: `coverage_stats.targets` in `evaluation.json` (`target_bases`,
+`coverage_breadth`, `coverage_breadth_non_n`, `mean_depth`, `gap_count`,
+`gap_bases`), and a section in `coverage_statistics.txt` and the HTML report.
+`gap_count` and `gap_bases` are uncovered stretches of non-N target sequence of
+any length (`--min-gap-size` does not apply). Gap analysis, reference analysis
+and the quality score are still computed over whole references. In `compare`,
+each set has `coverage_stats.targets` in `comparison.json` and a
+`Target_Breadth_%` column in `comparison_matrix.csv`; the table in the HTML
+report does not show it.
 
 ### fill
 
@@ -314,6 +382,79 @@ reports it as not applicable. Categories are Excellent (0.85 or more), Good
 (0.70), Fair (0.50) and Poor. Weights and targets are documented in `QualityScorer` and can be
 overridden in code; weight overrides are normalised to sum to 1.
 
+Target regions (`--targets`) are described under [check](#check).
+
+#### Coverage at several identity levels
+
+```bash
+baitUtils evaluate -i baits.fasta -r reference.fasta -o evaluation/ \
+  --min-identity 90 --identity-tiers 80 90 95
+```
+
+`--identity-tiers` reports the number of baits, breadth (over all and over
+non-N bases) and mean depth when only hits at or above each identity are
+counted: `coverage_stats.coverage_by_identity` in `evaluation.json`, a section
+in `coverage_statistics.txt` and a table in the HTML report. The strand,
+length and `--max-hits` filters apply as elsewhere. The mapper is run at the
+lowest tier when that is below `--min-identity`; all other statistics still
+filter at `--min-identity`, but with pblat the set of reported alignments may
+then differ slightly from a run without tiers. A tier below what the mapper
+is able to report (for example 80 % with the minimap2 `sr` preset) gives a
+lower bound. The values describe in-silico alignments and do not measure
+capture efficiency.
+
+#### Background screen
+
+```bash
+baitUtils evaluate -i baits.fasta -r target.fasta -o evaluation/ \
+  --background host.fasta --mapper minimap2
+baitUtils map -i baits.fasta -r target.fasta -o mapping/ --prefix run \
+  --background host.fasta --mapper minimap2 --exclude-offtarget
+```
+
+`--background` aligns the baits to a second genome that should not be
+captured and should not contain the target sequences. A bait has a background
+hit when an alignment has at least `--background-min-identity` percent
+identity (default 80) over at least `--background-min-length` bases (default
+60).
+
+- `map` writes `<prefix>-background.tsv` (per bait: hit count, best identity
+  and best target) and `<prefix>-offtarget-ids.txt`. With
+  `--exclude-offtarget`, baits with a hit are treated as unmapped in the ID
+  lists and FASTA output; `<prefix>-hits.tsv` and the filtered alignment file
+  are not changed.
+- `evaluate` writes `background.tsv`, a `background` block in
+  `evaluation.json` (`baits_with_hits`, `fraction_with_hits`, `min_identity`,
+  `min_length`, `mapper`) and a report table of the 20 baits with the highest
+  background identity. Coverage and the quality score are not changed.
+
+A background hit is an in-silico alignment, not evidence of off-target
+capture, and a bait without one can still capture background DNA. pblat needs
+much memory for large backgrounds; prefer `--mapper minimap2` for them. With
+minimap2, hit counts are lower bounds, since it reports a limited number of
+secondary alignments and can miss divergent ones. The screen uses pblat's
+default `-minScore` and `-minMatch`; the `--min-score` and `--min-match`
+options of `map` do not apply to it.
+
+#### Reference groups
+
+```bash
+baitUtils evaluate -i baits.fasta -r panel.fasta -o evaluation/ --groups groups.tsv
+```
+
+`--groups` (on `evaluate` and `compare`) reads tab-separated lines of
+`reference_id` and group, for example one group per strain; `#` lines are
+comments. Unlisted references are placed in `ungrouped`, and unknown IDs are
+ignored with one warning. A line without a tab, an empty ID or group, or one
+reference in two groups is an input error. Pooled breadth is the covered bases
+of a group divided by its total bases, N included; it is weighted by length,
+so a short reference with low coverage has little effect on it. `evaluate`
+adds `coverage_stats.groups` to `evaluation.json` and a table to the text and
+HTML reports, with the non-N breadth and the minimum, median and maximum
+breadth of the group's references. `compare` adds
+`sets[i].coverage_stats.groups` and a table of pooled breadth per group and
+set.
+
 ### compare
 
 ```bash
@@ -368,7 +509,11 @@ this section.
 ```bash
 baitUtils stats    -i baits.fasta -o stats/ --filter --min-gc 35 --max-gc 65
 baitUtils evaluate -i stats/filtered_sequences.fasta -r target.fasta -o eval/
-baitUtils map      -i candidates.fasta -r target.fasta -o map/ --prefix cand
+baitUtils map      -i stats/filtered_sequences.fasta -r target.fasta -o map/ --prefix base
+baitUtils check    --alignments map/base-mapping.psl --reference target.fasta \
+                   --uncovered-fasta unc.fa --extend-region 60
+baitUtils tile     -i unc.fa -o candidates.fa
+baitUtils map      -i candidates.fa -r target.fasta -o map/ --prefix cand
 baitUtils fill     --alignments map/cand-mapping.psl --reference target.fasta --output add.txt
 baitUtils compare  -r target.fasta -o cmp/ --sets "v1:baits.fasta" "v2:baits_v2.fasta"
 ```

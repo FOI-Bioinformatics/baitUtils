@@ -17,6 +17,7 @@ The project follows a modular, well-factored architecture with clear separation 
 - **`stats`** -> `sequence_statistics.py` + `sequence_analysis.py` - Sequence statistics calculation
 - **`plot`** -> `statistical_plots.py` + `plotting_utils.py` - Statistical visualization generation  
 - **`map`** -> `sequence_mapping.py` + `mapping_utils.py` - Sequence mapping against references
+- **`tile`** -> `tiling.py` - Candidate baits of fixed length cut from FASTA sequences
 - **`check`** -> `coverage_evaluation.py` + `coverage_analysis.py` - Coverage evaluation and gap analysis
 - **`fill`** -> `gap_filling.py` + `gap_filling_algorithm.py` + `coverage_analysis.py` - Marginal-gain bait selection
 - **`evaluate`** -> `evaluate.py` + supporting modules - Comprehensive oligo set evaluation
@@ -25,9 +26,10 @@ The project follows a modular, well-factored architecture with clear separation 
 ### Core Utilities
 - **`sequence_analysis.py`**: Core sequence analysis functions (GC content, Tm, MFE, entropy, complexity)
 - **`coverage_analysis.py`**: steps shared by `check` and `fill`: hit filtering, forced-oligo reading, uncovered-region writing, FASTA export with N-splitting, the output writer and the deprecated no-op options
-- **`coverage_engine.py`**: numpy coverage engine used by every coverage command: the one reference loader (`read_reference`), hit-to-mapping conversion, depth arrays, uncovered intervals, run-length depth
+- **`coverage_engine.py`**: numpy coverage engine used by every coverage command: the one reference loader (`read_reference`), hit-to-mapping conversion, depth arrays, uncovered intervals, run-length depth, N masks (`n_masks`), target masks from BED (`read_target_mask`) and coverage per identity tier (`breadth_by_identity`)
 - **`plotting_utils.py`**: Comprehensive plotting utilities with multiple chart types
 - **`mapping_utils.py`**: pblat and minimap2 runners, the single alignment parser (`PSLHit`, `parse_psl`, `parse_paf`, `parse_alignments`, BLAT identity) and the per-bait hit table
+- **`background.py`**: background (off-target) screen used by `map` and `evaluate` (`--background`): per-bait in-silico hits in a second genome
 - **`sequence_features.py`**: vectorized sequence features (GC, entropy, homopolymers, duplicated k-mers, window features and window coverage)
 - **`json_export.py`**: JSON writer, tool version record and argument record used by evaluate and compare
 - **`config.py`**: JSON configuration file applied as argparse defaults (`--config` anywhere on the command line)
@@ -174,6 +176,8 @@ Sequence mapping workflow:
 Coverage evaluation system:
 - Alignment filtering and conversion to per-base depth (`coverage_engine.py`)
 - Coverage calculation with the numpy engine shared with `evaluate` and `compare`
+- N and ambiguity codes, and with `--targets` bases outside the targets, are
+  not assessed (`assessed_mask` in `coverage_evaluation.py`, also used by `fill`)
 - Uncovered region identification and analysis
 - FASTA export of uncovered regions with N-splitting
 
@@ -226,7 +230,7 @@ baitUtils evaluate -i oligos.fasta -r reference.fasta -o results/ \
 
 ### Architecture
 - **`evaluate.py`**: Main orchestrator integrating all analysis components
-- **`coverage_stats.py`**: Coverage statistics computation
+- **`coverage_stats.py`**: Coverage statistics computation, including target and reference-group (`read_groups`, `group_summary`) summaries
 - **`quality_scorer.py`**: Quality score in 0-1 with Excellent/Good/Fair/Poor categories
 - **`reference_analyzer.py`**: Per-reference and per-window features with Spearman correlations against observed coverage
 - **`gap_analysis.py`**: Gap characterization with sequence correlation
@@ -284,6 +288,8 @@ baitUtils compare -r reference.fasta -o results/ \
 - `stats`, `plot`, `evaluate` and `compare` check that their input files exist
   before starting; `map` fails when the mapper reads them, `check` and `fill`
   when they are read (`fill` checks `--baits` and output path collisions first)
+- `--targets` and `--groups` are read, and `--background` is checked to exist,
+  before mapping, so that a bad file stops the run early
 
 ## Performance Considerations
 
@@ -301,7 +307,7 @@ The complete baitUtils workflow supports iterative oligo design:
 
 1. **Initial Analysis** (`evaluate`): Assess current oligo set quality
 2. **Gap Identification** (`check`): Identify coverage gaps and problematic regions  
-3. **Gap Filling** (`fill`): Generate improved oligo selections
+3. **Gap Filling** (`tile`, `map`, `fill`): Cut uncovered regions into candidates, map them and select a subset
 4. **Comparison** (`compare`): Evaluate multiple design iterations
 5. **Visualization** (`plot`): Generate publication-quality figures
 6. **Statistics** (`stats`): Detailed sequence property analysis
