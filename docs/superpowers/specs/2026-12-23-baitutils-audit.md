@@ -100,3 +100,24 @@ installation.
 2. 0.7.0: identity tiers, target BED, background screen, duplicates, groups, `tile` (S14-S19).
 3. 0.8.0: paired window statistics, quality score and ranking (S9-S13).
 4. 0.9.0: CLI names and defaults, packaging, housekeeping (S20-S24).
+
+## Status on main (2026-12-24)
+
+Checked against main e63ad37 (0.7.0); evidence in `.superpowers/sdd/plans-refresh/status.md`. Release numbers below are those of the revised plans.
+
+- S9: partly met. Windows are paired (Wilcoxon signed-rank, N-42, `differential_analysis.py:146-207`) but neighbouring windows are still independent observations; block permutation test in plan 3 (0.9.0), Task 1.
+- S10: met another way. Since F-20 (0.6.0) the component scores the set's breadth against a target lowered for hard references (`quality_scorer.py:309-338`); N-43 (0.7.0) computes the reference analysis per set (`comparative_analyzer.py:184-197`). Plan 3 Task 3 marked superseded.
+- S11: open. The depth target is fixed at 20x (`quality_scorer.py:98`) and `evaluate` and `compare` do not pass `--target-coverage`; plan 3 Task 2.
+- S12: met. F-4 (0.6.0) puts every ranking term in 0-1 and N-44 (0.7.0) bases the gap term on the share of the reference in gaps (`comparative_analyzer.py:324-359`).
+- S13: met. F-18 (0.6.0): `evaluate` always computes the reference analysis and the quality score (`evaluate.py:256-275`).
+- S14: open; plan 2 (0.8.0), Task 6 (`tile`).
+- S15: open; plan 2 Task 3.
+- S16: open; plan 2 Task 4.
+- S17: open; plan 2 Task 1.
+- S18: open; plan 2 Task 2.
+- S19: open; plan 2 Task 5.
+- S20: met in 0.6.0 (kebab-case options with hidden aliases, `cli_utils.py:26-42`; check and fill defaults aligned with evaluate and map). Left over: N-2 and N-40, plan 4 (0.10.0) Task 2.
+- S21: partly met. `pyproject.toml` with a `setup.py` shim (0.6.0); the README installs from the release wheel and says baitUtils is not on PyPI. PyPI publishing and a bioconda recipe are not wanted (user decision, 2026-12-25); plan 4 Task 7 adds a wheel test and corrects the release install line.
+- S22: met. No RuntimeWarning in the suite with `-W error::RuntimeWarning` or in an evaluate run on the fixture; plan 4 Task 7 adds the `error::RuntimeWarning` filter to keep it so.
+- S23: met in 0.6.0 (F-34): `[pytest]` header, no `--strict-warnings`.
+- S24: met. CLAUDE.md describes pytest and has no caching claim; CI uses `setup-python@v5` and `cache@v4`; evaluate logs steps 1/9 to 9/9. Left over: `codecov-action@v4`, plan 4 Task 7.
