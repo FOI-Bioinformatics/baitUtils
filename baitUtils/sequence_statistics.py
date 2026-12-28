@@ -14,7 +14,7 @@ import os
 import sys
 import gzip
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Dict, List, Any, Iterable, Optional, Tuple
 from Bio import SeqIO
 
 from baitUtils._version import __version__
@@ -22,6 +22,36 @@ from baitUtils import sequence_analysis
 from baitUtils.cli_utils import InputError, add_argument, add_logging_arguments, logging_kwargs, positive_int
 from baitUtils.logging_utils import ensure_logging
 from baitUtils.sequence_analysis import SequenceAnalyzer
+
+
+def _first_occurrences(records: Iterable[Tuple[str, str]]) -> List[str]:
+    """
+    For each record, in input order, the ID of the first earlier record with the
+    same sequence or reverse complement (case ignored), or '' if there is none.
+    """
+    first_ids: Dict[str, str] = {}
+    duplicate_of = []
+    for seq_id, sequence in records:
+        upper = sequence.upper()
+        key = min(upper, sequence_analysis.reverse_complement(upper))
+        duplicate_of.append(first_ids.get(key, ''))
+        first_ids.setdefault(key, seq_id)
+    return duplicate_of
+
+
+def find_duplicates(records: Iterable[Tuple[str, str]]) -> Dict[str, str]:
+    """
+    Find duplicate baits.
+
+    Args:
+        records: (bait ID, sequence) pairs in input order
+
+    Returns:
+        Dictionary from each duplicate bait ID to the ID of the first earlier
+        bait with the same sequence or reverse complement (case ignored)
+    """
+    records = list(records)
+    return {seq_id: first for (seq_id, _), first in zip(records, _first_occurrences(records)) if first}
 
 
 class SequenceFilter:
@@ -132,7 +162,8 @@ class SequenceStatsCalculator:
         )
     
     def process_sequences(self, input_file: str, seq_filter: Optional[SequenceFilter] = None,
-                         sample_size: Optional[int] = None) -> List[Dict[str, Any]]:
+                         sample_size: Optional[int] = None,
+                         remove_duplicates: bool = False) -> List[Dict[str, Any]]:
         """
         Process sequences from FASTA file and calculate statistics.
         
@@ -140,6 +171,7 @@ class SequenceStatsCalculator:
             input_file: Path to input FASTA file
             seq_filter: Optional sequence filter
             sample_size: Optional number of sequences to sample
+            remove_duplicates: Mark duplicate baits as not kept
             
         Returns:
             List of sequence statistics dictionaries
@@ -152,22 +184,18 @@ class SequenceStatsCalculator:
             results = self._process_sequential(sequences)
         
         # Apply filters if provided
-        if seq_filter:
-            filtered_results = []
-            for result in results:
-                sequence = result.get('original_sequence', '')
-                if seq_filter.passes_filters(sequence, result):
-                    result['kept'] = True
-                    filtered_results.append(result)
-                else:
-                    result['kept'] = False
-                    filtered_results.append(result)
-            return filtered_results
-        else:
-            # Mark all as kept if no filter
-            for result in results:
-                result['kept'] = True
-            return results
+        for result in results:
+            result['kept'] = (seq_filter is None
+                              or seq_filter.passes_filters(result.get('original_sequence', ''), result))
+        
+        # Both processing paths return results in input order, so duplicates
+        # are matched to rows by position (record IDs need not be unique)
+        for result, first_id in zip(results, _first_occurrences(sequences)):
+            result['duplicate_of'] = first_id
+            if remove_duplicates and first_id:
+                result['kept'] = False
+        
+        return results
     
     def _load_sequences(self, input_file: str, sample_size: Optional[int] = None) -> List[tuple]:
         """Load sequences from FASTA file."""
@@ -284,6 +312,7 @@ class SequenceStatsCalculator:
         total_sequences = len(results)
         kept_sequences = len([r for r in results if r.get('kept', True)])
         filtered_out = total_sequences - kept_sequences
+        duplicates = len([r for r in results if r.get('duplicate_of')])
         
         with open(output_file, 'w') as f:
             f.write("SEQUENCE STATISTICS SUMMARY\n")
@@ -291,6 +320,7 @@ class SequenceStatsCalculator:
             f.write(f"Total sequences analyzed: {total_sequences:,}\n")
             f.write(f"Sequences kept: {kept_sequences:,}\n")
             f.write(f"Sequences filtered out: {filtered_out:,}\n")
+            f.write(f"Duplicate baits (identical or reverse complement): {duplicates}\n")
             if total_sequences > 0:
                 f.write(f"Filter success rate: {kept_sequences/total_sequences*100:.1f}%\n\n")
             
@@ -364,6 +394,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     add_argument(parser, '-K', '--max-mask', dest='max_mask', type=float, aliases=('--maxmask',),
                  help='Maximum percentage of masked (lowercase) bases')
     
+    parser.add_argument('--remove-duplicates', dest='remove_duplicates', action='store_true',
+                        help='Mark baits whose sequence or reverse complement (case ignored) occurs '
+                             'earlier in the input as not kept; use -f to write the filtered FASTA')
+    
     # Processing options
     add_argument(parser, '-p', '--threads', dest='threads', type=positive_int,
                  default=max(1, multiprocessing.cpu_count() - 1), aliases=('--processes',),
@@ -420,7 +454,8 @@ def main(args) -> None:
     results = calculator.process_sequences(
         args.input, 
         seq_filter=seq_filter,
-        sample_size=args.sample
+        sample_size=args.sample,
+        remove_duplicates=args.remove_duplicates
     )
     
     # Export results
