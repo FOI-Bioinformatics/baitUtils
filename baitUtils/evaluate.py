@@ -20,6 +20,8 @@ import tempfile
 import shutil
 
 from baitUtils._version import __version__
+from baitUtils.background import (add_background_arguments, background_summary, check_background,
+                                  screen_background, top_background_baits)
 from baitUtils.cli_utils import add_logging_arguments, logging_kwargs, positive_float, positive_int, non_negative_int, percent
 from baitUtils.logging_utils import ensure_logging
 from baitUtils.coverage_engine import read_reference, read_target_mask
@@ -108,6 +110,9 @@ def add_arguments(parser):
         default=1,
         help='Number of threads for mapping (default: 1)'
     )
+    
+    # Background (off-target) screen
+    add_background_arguments(parser)
     
     # Coverage analysis parameters
     parser.add_argument(
@@ -231,6 +236,9 @@ def main(args):
         target_mask = read_target_mask(args.targets,
                                        {ref: len(seq) for ref, seq in reference_sequences.items()})
     
+    if args.background is not None:
+        check_background(args.background)
+    
     # Create output directory
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -246,6 +254,15 @@ def main(args):
         # Step 1: Perform mapping
         logging.info("Step 1/9: Mapping oligos to reference sequences...")
         psl_file = perform_mapping(args, temp_path)
+        
+        # Optional background screen, a result separate from the coverage analysis
+        background = None
+        background_table = None
+        if args.background is not None:
+            background_table = perform_background_screen(args, temp_path)
+            background_table.to_csv(output_dir / "background.tsv", sep="\t", index=False)
+            background = background_summary(background_table, args.background_min_identity,
+                                            args.background_min_length, args.mapper)
         
         # Step 2: Analyze coverage statistics
         logging.info("Step 2/9: Analyzing coverage statistics...")
@@ -358,6 +375,8 @@ def main(args):
                 offline_plots=args.offline_plots,
                 mapper=args.mapper,
                 coverage_arrays=analyzer.coverage_arrays,
+                background=None if background is None else
+                {**background, 'top_baits': top_background_baits(background_table)},
                 metadata={
                     'oligos': str(args.input),
                     'reference': str(args.reference),
@@ -371,13 +390,16 @@ def main(args):
         logging.info("Final step: Generating standard reports...")
         generate_reports(coverage_stats, gap_analysis, output_dir, args, benchmark_results,
                          quality_score=quality_score, reference_analysis=reference_analysis,
-                         benchmark_report=benchmark_report)
+                         benchmark_report=benchmark_report, background=background)
         
         # Copy intermediate files if requested
         if args.keep_intermediates:
             intermediates_dir = output_dir / "intermediates"
             intermediates_dir.mkdir(exist_ok=True)
             shutil.copy2(psl_file, intermediates_dir / psl_file.name)
+            if args.background is not None:
+                for alignments in temp_path.glob("background.*"):
+                    shutil.copy2(alignments, intermediates_dir / alignments.name)
             logging.info(f"Intermediate files saved to {intermediates_dir}")
     
     logging.info(f"Coverage evaluation complete! Results saved to {output_dir}")
@@ -437,6 +459,19 @@ def perform_mapping(args, temp_dir: Path) -> Path:
     return psl_file
 
 
+def perform_background_screen(args, temp_dir: Path):
+    """Screen the baits against --background; returns the per-bait table."""
+    logging.info("Mapping oligos to the background genome...")
+    try:
+        return screen_background(args.input, args.background, args.mapper, temp_dir,
+                                 threads=args.threads, min_identity=args.background_min_identity,
+                                 min_length=args.background_min_length,
+                                 minimap2_preset=args.minimap2_preset)
+    except RuntimeError as e:
+        logging.error(str(e))
+        sys.exit(1)
+
+
 def reference_analysis_record(reference_analysis) -> Optional[Dict]:
     """
     The parts of the reference analysis worth keeping in the JSON output:
@@ -452,10 +487,11 @@ def reference_analysis_record(reference_analysis) -> Optional[Dict]:
 
 def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path, args,
                      benchmark_results=None, quality_score=None, reference_analysis=None,
-                     benchmark_report: Optional[str] = None) -> None:
+                     benchmark_report: Optional[str] = None,
+                     background: Optional[Dict] = None) -> None:
     """Generate text reports and the machine-readable evaluation.json."""
     
-    write_json({
+    record = {
         'versions': tool_versions(),
         'arguments': arguments_record(args),
         'inputs': {'oligos': str(args.input), 'reference': str(args.reference)},
@@ -470,7 +506,10 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
         'benchmarks': benchmark_results,
         'reference_summary': (reference_analysis or {}).get('analysis_summary'),
         'reference_analysis': reference_analysis_record(reference_analysis),
-    }, output_dir / "evaluation.json")
+    }
+    if background is not None:
+        record['background'] = background
+    write_json(record, output_dir / "evaluation.json")
     
     # Coverage statistics report
     stats_file = output_dir / "coverage_statistics.txt"

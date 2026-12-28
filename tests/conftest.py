@@ -236,6 +236,38 @@ def fake_minimap2(dataset, tmp_path, monkeypatch) -> Path:
 
 
 @pytest.fixture
+def fake_pblat_background(fake_pblat, dataset, tmp_path) -> Path:
+    """
+    Replace the fake pblat by one that writes bg.psl when the database
+    (third argument from the end) is bg.fa, and the fixture rows otherwise.
+    Returns the path of bg.fa. Background hits: A_00 twice (identities
+    99.2 % and 85.0 %) and B_00 once (70.0 %).
+    """
+    bg_dir = tmp_path / "background"
+    bg_dir.mkdir()
+    bg_fa = bg_dir / "bg.fa"
+    _write_fasta(bg_fa, [("bg1", _random_seq(random.Random(7), 1000))])
+    rows = [_psl_row(matches, mismatches, "+", name, BAIT_LEN, 0, BAIT_LEN,
+                     "bg1", 1000, start, start + BAIT_LEN, [(BAIT_LEN, 0, start)])
+            for name, matches, mismatches, start in
+            (("A_00", 119, 1, 0), ("A_00", 102, 18, 300), ("B_00", 84, 36, 600))]
+    bg_psl = bg_dir / "bg.psl"
+    bg_psl.write_text("\n".join(rows) + "\n")
+
+    awk = _FILTER_AWK.replace("$COL", "$10")
+    fake_pblat.write_text(
+        "#!/usr/bin/env bash\n"
+        "if [ $# -eq 0 ]; then echo 'pblat - fake' >&2; exit 0; fi\n"
+        "out=\"${@: -1}\"\n"
+        "query=\"${@: -2:1}\"\n"
+        "database=\"${@: -3:1}\"\n"
+        f"if [ \"$database\" = '{bg_fa}' ]; then hits='{bg_psl}'; else hits='{dataset['psl']}'; fi\n"
+        f"awk '{awk}' \"$query\" \"$hits\" > \"$out\"\n"
+    )
+    return bg_fa
+
+
+@pytest.fixture
 def run_cli(monkeypatch):
     """Run the baitUtils CLI in-process with the given argument list."""
     from baitUtils.__main__ import main

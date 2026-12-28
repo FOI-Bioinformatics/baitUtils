@@ -64,6 +64,7 @@ class InteractiveReportGenerator:
         mapper: str = "pblat",
         coverage_arrays: Optional[Dict[str, np.ndarray]] = None,
         metadata: Optional[Dict[str, Any]] = None,
+        background: Optional[Dict] = None,
     ):
         """
         Args:
@@ -77,6 +78,8 @@ class InteractiveReportGenerator:
             coverage_arrays: Per-reference depth arrays, for the coverage profile
             metadata: Inputs and tool versions shown in the header
                 (keys: oligos, reference, command, versions)
+            background: Background screen summary (see background.background_summary)
+                with the listed baits under 'top_baits'; None without --background
         """
         self.coverage_stats = coverage_stats or {}
         self.gap_analysis = gap_analysis or {}
@@ -87,6 +90,7 @@ class InteractiveReportGenerator:
         self.mapper = mapper
         self.coverage_arrays = coverage_arrays or {}
         self.metadata = metadata or {}
+        self.background = background
 
         self.report_title = "Coverage evaluation"
         self.generation_time = datetime.now().isoformat()
@@ -111,6 +115,7 @@ class InteractiveReportGenerator:
         self._create_coverage_overview()
         self._create_identity_tier_section()
         self._create_target_section()
+        self._create_background_section()
         self._create_per_reference_section()
         self._create_gap_analysis_section()
         self._create_quality_assessment()
@@ -267,6 +272,27 @@ class InteractiveReportGenerator:
              "Uncovered bases"],
             rows, numeric={0, 1, 2, 3, 4, 5}, css="compact")
         self._section("targets", "Target regions", table)
+
+    def _create_background_section(self) -> None:
+        bg = self.background
+        if not bg:
+            return
+        summary = (f'<p class="lead">{_num(bg["baits_with_hits"])} baits '
+                   f'({100 * bg["fraction_with_hits"]:.1f}%) have at least one hit in the background with '
+                   f'identity at least {bg["min_identity"]:g}% over at least {bg["min_length"]} bp '
+                   f'({_e(bg["mapper"])}).</p>'
+                   '<p class="note">A hit is an in-silico alignment and is not proof of off-target capture; '
+                   'a bait without a hit can still capture background DNA. Hit counts are those the mapper '
+                   'reports.</p>')
+        rows = [[_e(r['oligo_id']), _num(r['background_hits']), _num(r['background_best_identity'], "{:.2f}"),
+                 _e(r['background_best_target'])]
+                for r in bg.get('top_baits', [])]
+        if rows:
+            summary += self._table(
+                f"The {len(rows)} baits with the highest background identity; background.tsv lists all baits.",
+                ["Bait", "Background hits", "Best identity (%)", "Best target"], rows,
+                numeric={1, 2}, css="compact")
+        self._section("background", "Background hits", summary)
 
     def _create_per_reference_section(self) -> None:
         per_ref = self.coverage_stats.get('per_reference', {}) or {}
