@@ -545,7 +545,10 @@ without a mapped hit are not in `base-mapped-sequence-ids.txt` and therefore
 not in the design. `map --exclude-offtarget` changes the ID lists and FASTA
 output but not the alignment file; to keep baits with background hits out of
 `fill`, map `<prefix>-mapped-sequences.fa` of that run again and give its
-alignments to `fill`.
+alignments to `fill`. `fill` writes every forced bait, also one without
+alignments, so run the `--prefix base` mapping with `--background` and
+`--exclude-offtarget` as well; `base-mapped-sequence-ids.txt` then leaves out
+base baits with background hits.
 
 ## Testing
 
