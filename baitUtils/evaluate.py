@@ -333,7 +333,8 @@ def main(args):
         quality_scorer = QualityScorer(
             coverage_stats=coverage_stats,
             gap_analysis=gap_analysis,
-            reference_analysis=reference_analysis
+            reference_analysis=reference_analysis,
+            benchmarks={'mean_depth': args.target_coverage}
         )
         quality_score = quality_scorer.calculate_quality_score()
 
@@ -360,7 +361,8 @@ def main(args):
                 coverage_stats=coverage_stats,
                 gap_analysis=gap_analysis,
                 reference_analysis=reference_analysis,
-                quality_score=quality_score
+                quality_score=quality_score,
+                targets={'mean_depth': args.target_coverage}
             )
             benchmark_results = benchmark_analyzer.run_full_benchmark()
             benchmark_report = benchmark_analyzer.generate_benchmark_report(benchmark_results)
@@ -623,7 +625,8 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
         f.write("=== COVERAGE IMPROVEMENT RECOMMENDATIONS ===\n\n")
         
         # The same recommendations as the HTML report: gap suggestions and quality scorer
-        recommendations = generate_recommendations(coverage_stats, gap_analysis, quality_score)
+        recommendations = generate_recommendations(coverage_stats, gap_analysis, quality_score,
+                                                   target_coverage=args.target_coverage)
         
         for i, rec in enumerate(recommendations, 1):
             f.write(f"{i}. {rec}\n\n")
@@ -631,8 +634,9 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
     # Benchmarking report (text rendered by the analyzer that ran the benchmark)
     if benchmark_results is not None:
         if benchmark_report is None:
-            benchmark_report = BenchmarkAnalyzer(coverage_stats, gap_analysis, reference_analysis,
-                                                 quality_score).generate_benchmark_report(benchmark_results)
+            benchmark_report = BenchmarkAnalyzer(
+                coverage_stats, gap_analysis, reference_analysis, quality_score,
+                targets={'mean_depth': args.target_coverage}).generate_benchmark_report(benchmark_results)
         benchmark_file = output_dir / "benchmark_analysis.txt"
         with open(benchmark_file, 'w') as f:
             f.write(benchmark_report)
@@ -641,15 +645,18 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
 
 
 def generate_recommendations(coverage_stats: Dict, gap_analysis: Dict,
-                             quality_score=None) -> List[str]:
+                             quality_score=None,
+                             target_coverage: Optional[float] = None) -> List[str]:
     """
     Recommendations for recommendations.txt: the gap analysis suggestions
     followed by the quality scorer's recommendations, the same lists the
     HTML report shows. The quality score is computed here when the caller
-    has none.
+    has none, with target_coverage (if given) as the depth target.
     """
     if quality_score is None:
-        quality_score = QualityScorer(coverage_stats, gap_analysis).calculate_quality_score()
+        benchmarks = None if target_coverage is None else {'mean_depth': target_coverage}
+        quality_score = QualityScorer(coverage_stats, gap_analysis,
+                                      benchmarks=benchmarks).calculate_quality_score()
     recommendations: List[str] = []
     for text in list(gap_analysis.get('suggestions', [])) + list(quality_score.recommendations):
         if text not in recommendations:

@@ -12,6 +12,7 @@ overlap, the figures, recommendations and the methods.
 import base64
 import html
 import logging
+import math
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -22,7 +23,7 @@ from baitUtils import design
 from baitUtils._version import __version__
 from baitUtils.comparative_analyzer import ComparativeAnalyzer
 from baitUtils.comparative_visualizations import ComparativeVisualizer, set_colors, MATRIX_METRICS
-from baitUtils.differential_analysis import DifferentialAnalyzer
+from baitUtils.differential_analysis import DifferentialAnalyzer, MIN_BLOCKS_FOR_INTERVAL
 from baitUtils.quality_scorer import QualityScorer
 from baitUtils.templates import load_template
 
@@ -36,6 +37,11 @@ IMAGE_TYPES = {'.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg
 SMALL_N = 5   # below this many paired observations a test is reported with a caveat
 PLOTLY_CDN = '<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>'
 FOOTER_SEP = " \u00b7 "   # middle dot between the footer items
+
+
+def _number(value, spec: str) -> str:
+    """Formatted number for a table cell or caption; a dash when undefined."""
+    return "\u2013" if value is None or not math.isfinite(value) else format(value, spec)
 
 
 class BestValue(str):
@@ -338,17 +344,16 @@ class ComparativeReportGenerator:
             parts.append(f'<p class="note">With fewer than {SMALL_N} references the paired tests have little power and the '
                          f'effect sizes are unstable; read them as descriptive.</p>')
         if len(sets) == 2:
-            dist = da.compare_coverage_distributions(sets[0], sets[1])
-            rows = [self._test_row(label, test) for label, test in (
-                ("Depth distribution", dist.ks_test), ("Depth, paired by window", dist.wilcoxon_test),
-                ("Depth variability", dist.levene_test))]
-            parts.append(self._table(f"Mean depth per {dist.window_size:,} bp window, {_e(sets[0].name)} against "
-                                     f"{_e(sets[1].name)}. The depth test pairs each window with the same window "
-                                     "of the other set; KS and Levene treat windows as independent.",
-                                     self._test_head(), rows, numeric={2, 3, 4, 5, 6}))
-            summary_rows = [[self._set_label(name), f"{s['mean']:.2f}", f"{s['median']:.2f}", f"{s['std']:.2f}",
-                             f"{s['q25']:.2f}", f"{s['q75']:.2f}", f"{s['windows']:,}"] for name, s in dist.summary_stats.items()]
-            parts.append(self._table("Window depth summary.", ["Set", "Mean", "Median", "SD", "Q1", "Q3", "Windows"],
+            window = da.compare_window_depth(sets[0], sets[1])
+            parts.append(self._window_table(window, da.n_permutations, da.seed))
+            summary_rows = [[self._set_label(name)]
+                            + [_number(s[key], ".2f") for key in ('mean', 'median', 'std', 'q25', 'q75')]
+                            + [f"{s['windows']:,}"] for name, s in window.summary_stats.items()]
+            described = window.summary_stats[sets[0].name]
+            parts.append(self._table(f"Window depth summary. Descriptive only: Kolmogorov-Smirnov D "
+                                     f"{_number(described['ks_d'], '.3f')}, variance ratio ({_e(sets[0].name)} / "
+                                     f"{_e(sets[1].name)}) {_number(described['variance_ratio'], '.3f')}.",
+                                     ["Set", "Mean", "Median", "SD", "Q1", "Q3", "Windows"],
                                      summary_rows, numeric={1, 2, 3, 4, 5, 6}))
             identity = da.compare_oligo_identity(sets[0], sets[1])
             gap_test = da.analyze_gap_patterns(sets[0], sets[1])['gap_size_distribution']
@@ -356,6 +361,30 @@ class ComparativeReportGenerator:
                                      [self._test_row("Best-hit identity per bait", identity), self._test_row("Gap lengths", gap_test)],
                                      numeric={2, 3, 4, 5, 6}))
         return self._section("statistics", "Statistical tests", "".join(parts))
+
+    def _window_table(self, window, n_permutations: int, seed: int) -> str:
+        """The block permutation test of window depth, as a one-row table."""
+        test = window.test
+        interval = ("\u2013" if window.ci_low != window.ci_low
+                    else f"{window.ci_low:+.3f} to {window.ci_high:+.3f}")
+        row = [_number(window.mean_difference, "+.3f"), interval, _number(window.fraction_set1_higher, ".3f"),
+               f"{window.n_blocks:,}", _number(test.p_value, ".4f"), _number(test.p_adjusted, ".4f"),
+               _number(window.min_attainable_p, ".4g")]
+        # no interval although there are windows to compare: too few blocks
+        if (window.ci_low != window.ci_low and window.mean_difference == window.mean_difference
+                and window.n_blocks < MIN_BLOCKS_FOR_INTERVAL):
+            interval_note = (f"Interval not reported with fewer than {MIN_BLOCKS_FOR_INTERVAL} blocks: the block "
+                             "bootstrap interval is too narrow with few blocks.")
+        else:
+            interval_note = "Block bootstrap 95 % interval."
+        caption = (f"Mean depth per {window.window_size:,} bp window, {_e(window.set1_name)} minus "
+                   f"{_e(window.set2_name)}, paired by window. Block sign-flip permutation test on blocks of "
+                   f"{window.block_windows} consecutive windows ({n_permutations:,} permutations, all sign "
+                   f"vectors if fewer; seed {seed}). {interval_note} Blocks are treated as independent; "
+                   f"windows within a block are not. {_e(test.interpretation)}.")
+        head = ["Mean difference (x)", "95 % interval (x)", f"Fraction of windows with {_e(window.set1_name)} higher", "Blocks", "p",
+                "Adjusted p", "Smallest attainable p"]
+        return self._table(caption, head, [row], numeric=set(range(len(head))))
 
     @staticmethod
     def _test_head() -> List[str]:
@@ -483,6 +512,9 @@ class ComparativeReportGenerator:
         thresholds = QualityScorer.DEFAULT_THRESHOLDS
         weight_items = "".join(f"<li><strong>{name.replace('_', ' ').title()}</strong>: {weight:.0%}</li>"
                                for name, weight in weights.items())
+        targets = dict(QualityScorer.DEFAULT_BENCHMARKS)
+        if self.analyzer.oligo_sets:    # one --target-coverage for all sets
+            targets.update(self.analyzer.oligo_sets[0].quality_score.targets)
         legend = self.differential_analyzer.significance_legend() if self.differential_analyzer else "not run"
         mapper = self.metadata.get('mapper', getattr(self.analyzer, 'mapper', 'pblat'))
         body = f"""
@@ -492,20 +524,26 @@ class ComparativeReportGenerator:
 <li><strong>Coverage:</strong> per-position depth from the aligned blocks; breadth, depth and uniformity statistics</li>
 <li><strong>Gaps:</strong> runs below the minimum depth, at or above the minimum gap size, characterised by sequence features</li>
 <li><strong>Quality score:</strong> weighted sum of five component scores in 0-1 (below)</li>
-<li><strong>Statistical tests:</strong> non-parametric tests on observed window depths, per-reference metrics, bait identities and gap lengths</li>
-<li><strong>Benchmarks:</strong> observed metrics against the design targets of QualityScorer.DEFAULT_BENCHMARKS</li>
+<li><strong>Statistical tests:</strong> a block permutation test on observed window depths; non-parametric tests on per-reference metrics, bait identities and gap lengths</li>
+<li><strong>Benchmarks:</strong> observed coverage breadth, depth uniformity (1 - Gini) and share of the reference in
+gaps against their design targets (below)</li>
 <li><strong>Ranking:</strong> composite score in 0-1: quality score 40 %, coverage breadth (non-N bases) 25 %, mapping
 efficiency 20 %, and 15 % for the share of the reference not in gaps</li>
 </ol>
 <h4>Quality score</h4>
 <ul>{weight_items}</ul>
+<p>Targets: breadth {targets['coverage_breadth']:.0f}%, mean depth {targets['mean_depth']:g}x, uniformity (1 - Gini)
+{targets['depth_uniformity']:.1f}, mapping efficiency {targets['mapping_efficiency']:.0f}%, gaps at most
+{targets['gap_percentage']:.0f}% of the reference and {targets['largest_gap']:,} bp for the largest gap.</p>
 <p>Categories on the overall score (0-1): Excellent &gt;= {thresholds['excellent']}, Good &gt;= {thresholds['good']},
 Fair &gt;= {thresholds['fair']}, otherwise Poor.</p>
 <h4>Statistical tests</h4>
 <ul>
-<li><strong>Wilcoxon signed-rank</strong> on mean depth per window, paired by window (both sets cover the same
-windows); <strong>Kolmogorov-Smirnov</strong> and <strong>Levene</strong> compare the shape and spread of the window
-depths and treat windows as independent (two sets)</li>
+<li><strong>Block sign-flip permutation</strong> on the difference in mean depth per window, paired by window (both
+sets cover the same windows), with the sign flipped per block of consecutive windows because neighbouring windows are
+not independent; block bootstrap interval of the mean difference, reported with {MIN_BLOCKS_FOR_INTERVAL} blocks or
+more (two sets). Blocks are treated as independent;
+windows within a block are not. Correlation that reaches beyond a block makes p and the interval optimistic</li>
 <li><strong>Wilcoxon signed-rank (two sets) or Friedman (more)</strong> on per-reference breadth, mean depth and gap count,
 each reference being one paired observation</li>
 <li><strong>Mann-Whitney U</strong> on best-hit identity per bait and on gap lengths (two sets)</li>

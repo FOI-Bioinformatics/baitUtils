@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+### Added
+
+- `compare --block-windows` (default 10): number of consecutive 1000 bp
+  windows per block of the window depth permutation test.
+- `compare --seed` (default 0): random seed of that test and of its bootstrap
+  interval. `comparison.json` records both options under `parameters`, as
+  `block_windows` and `seed`.
+- `quality_score.targets` in `evaluation.json` and `comparison.json`: the
+  design targets the quality score used (for example `mean_depth` and
+  `coverage_breadth`). It is unrelated to `coverage_stats.targets`, which
+  holds the statistics over the BED target regions of `--targets`.
+
+### Changed
+
+- `compare` tests the difference in window depth between two sets with a
+  block sign-flip permutation test on the paired window differences, with a
+  block bootstrap interval of the mean difference. The interval is reported
+  with 10 blocks or more only, since it is too narrow with few blocks; at the
+  default this needs more than 90 kb of reference. Below that `ci_low` and
+  `ci_high` are null. The window-level Wilcoxon,
+  Kolmogorov-Smirnov and Levene tests are removed, since neighbouring windows
+  are not independent observations. The Kolmogorov-Smirnov D and the variance
+  ratio are kept as descriptive values without p-values.
+- In `comparison.json`, `statistics.coverage_distribution` is replaced by
+  `statistics.window_depth`, which has different fields. Parsers of the old
+  key need updating.
+- Python API: `DifferentialAnalyzer.compare_coverage_distributions` and
+  `CoverageDistributionComparison` are removed, replaced by
+  `compare_window_depth` and `PairedWindowComparison`.
+- Blocks are treated as independent; windows within a block are not.
+  Correlation that reaches beyond a block makes p and the interval
+  optimistic. With one block (10 windows or fewer at the default, for a
+  single sequence 10 kb or less) the test is reported as not applicable, and
+  with fewer than 6 blocks p cannot reach 0.05. The report shows the smallest
+  attainable p. For references below about 50 kb, consider a smaller
+  `--block-windows`; shorter blocks make the independence assumption weaker.
+- The depth target of the quality score is `--target-coverage` (default 10)
+  instead of a fixed 20x. Default runs with mean depth below 20x therefore
+  get a higher score than with 0.8.0, and `depth_ratio` in
+  `quality_score.benchmarks` changes. Scores from 0.8.0 and 0.9.0 are not
+  directly comparable.
+- The mean depth recommendation is given when the depth component is below
+  0.7 and mean depth is below the depth target (it was a fixed 10x).
+- The ratios in `quality_score.benchmarks` are capped at 1.0. `gap_ratio` is
+  1.0 when the gap percentage is at or below its target.
+- `QualityScorer` raises `ValueError` for unknown keys in the weight or
+  target overrides instead of accepting them.
+
 ## 0.8.0 (2026-12-29)
 
 ### Added

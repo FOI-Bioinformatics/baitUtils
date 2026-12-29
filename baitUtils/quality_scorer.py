@@ -10,7 +10,7 @@ Provides standardized metrics and benchmarking against theoretical optimal cover
 import logging
 import math
 from typing import Dict, List, Any, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 
@@ -31,6 +31,7 @@ class QualityScore:
     weighted_scores: Dict[str, float]
     benchmarks: Dict[str, float]
     recommendations: List[str]
+    targets: Dict[str, float] = field(default_factory=dict)    # targets used for the scores
 
     def to_dict(self) -> Dict[str, Any]:
         """Return a plain dictionary representation for reports and JSON output."""
@@ -41,6 +42,7 @@ class QualityScore:
             'weighted_scores': dict(self.weighted_scores),
             'benchmarks': dict(self.benchmarks),
             'recommendations': list(self.recommendations),
+            'targets': dict(self.targets),
         }
 
 
@@ -65,7 +67,9 @@ class QualityScorer:
     Target               Value   Meaning
     -------------------  ------  -----------------------------------------------
     coverage_breadth     95 %    Breadth at which breadth scores 1.0
-    mean_depth           20 x    Mean depth at which depth adequacy scores 1.0
+    mean_depth           10 x    Mean depth at which depth adequacy scores 1.0;
+                                 evaluate and compare set it to
+                                 --target-coverage
     depth_uniformity     0.8     1 - Gini at which the uniformity half of the
                                  depth component scores 1.0 (coverage_cv is used
                                  only when no Gini coefficient is available)
@@ -79,6 +83,9 @@ class QualityScorer:
     and challenging features (difficulty index 1). The same breadth therefore
     scores higher on a harder reference. Without a reference analysis the
     reference counts as easy (difficulty 0).
+
+    The targets used are recorded in QualityScore.targets. Unknown keys in
+    the weight or target overrides raise ValueError.
 
     Weight overrides are normalised to sum to 1, so the overall score stays
     in 0-1. Category thresholds on the overall score: Excellent >= 0.85,
@@ -95,7 +102,7 @@ class QualityScorer:
 
     DEFAULT_BENCHMARKS = {
         'coverage_breadth': 95.0,
-        'mean_depth': 20.0,
+        'mean_depth': 10.0,    # the --target-coverage default
         'depth_uniformity': 0.8,
         'mapping_efficiency': 90.0,
         'gap_percentage': 2.0,
@@ -131,6 +138,13 @@ class QualityScorer:
         self.gap_analysis = gap_analysis
         self.reference_analysis = reference_analysis or {}
         
+        for kind, given, known in (('weight', weights, self.DEFAULT_WEIGHTS),
+                                   ('benchmark', benchmarks, self.DEFAULT_BENCHMARKS)):
+            unknown = sorted(set(given or {}) - set(known))
+            if unknown:
+                raise ValueError(f"Unknown quality score {kind} key(s): {', '.join(unknown)}; "
+                                 f"known keys are {', '.join(known)}")
+
         self.weights = dict(self.DEFAULT_WEIGHTS)
         if weights:
             self.weights.update(weights)
@@ -187,7 +201,8 @@ class QualityScorer:
             component_scores=component_scores,
             weighted_scores=weighted_scores,
             benchmarks=benchmarks,
-            recommendations=recommendations
+            recommendations=recommendations,
+            targets=dict(self.benchmarks)
         )
     
     def _breadth(self) -> float:
@@ -365,7 +380,7 @@ class QualityScorer:
             mean_depth = self.coverage_stats.get('mean_depth', 0)
             cv = self.coverage_stats.get('coverage_cv', 0)
             
-            if mean_depth < 10:
+            if mean_depth < self.benchmarks['mean_depth']:
                 recommendations.append(
                     f"Mean coverage depth is {mean_depth:.1f}x. Consider increasing oligo density "
                     "or optimizing oligo placement for better depth."
@@ -428,24 +443,20 @@ class QualityScorer:
         return recommendations
     
     def _calculate_benchmarks(self) -> Dict[str, float]:
-        """Calculate how actual performance compares to benchmarks."""
-        benchmarks = {}
-        
-        # Coverage breadth benchmark
-        actual_breadth = self._breadth()
-        benchmarks['coverage_breadth_ratio'] = actual_breadth / self.benchmarks['coverage_breadth']
-        
-        # Depth benchmark
-        actual_depth = self.coverage_stats.get('mean_depth', 0)
-        benchmarks['depth_ratio'] = actual_depth / self.benchmarks['mean_depth']
-        
-        # Mapping efficiency benchmark
-        actual_efficiency = self.coverage_stats.get('mapping_efficiency', 0)
-        benchmarks['efficiency_ratio'] = actual_efficiency / self.benchmarks['mapping_efficiency']
-        
-        # Gap benchmark (inverse - lower is better)
-        actual_gap_pct = self.gap_analysis.get('gap_percentage', 100)
-        benchmarks['gap_ratio'] = self.benchmarks['gap_percentage'] / max(actual_gap_pct, 0.1)
-        
-        return benchmarks
-    
+        """
+        Fraction of each target reached, capped at 1.0. For the gap
+        percentage lower is better: 1.0 at or below the target.
+        """
+        def reached(actual: float, target: float) -> float:
+            return min(1.0, actual / target) if target > 0 else 1.0
+
+        gap_pct = self.gap_analysis.get('gap_percentage', 100)
+        gap_target = self.benchmarks['gap_percentage']
+
+        return {
+            'coverage_breadth_ratio': reached(self._breadth(), self.benchmarks['coverage_breadth']),
+            'depth_ratio': reached(self.coverage_stats.get('mean_depth', 0), self.benchmarks['mean_depth']),
+            'efficiency_ratio': reached(self.coverage_stats.get('mapping_efficiency', 0),
+                                        self.benchmarks['mapping_efficiency']),
+            'gap_ratio': 1.0 if gap_pct <= gap_target else gap_target / gap_pct,
+        }

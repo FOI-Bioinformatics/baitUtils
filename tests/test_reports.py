@@ -96,7 +96,9 @@ class TestCompareReport:
         assert "adjusted for multiple comparisons (fdr)" in text
         assert "Not applicable" in text       # identical sets, paired tests cannot run
         assert "P-value: nan" not in text
-        assert "Kolmogorov-Smirnov" in text and "Levene" in text
+        assert "Block sign-flip permutation" in text and "Smallest attainable p" in text
+        # stated with the table and again under Methods
+        assert " ".join(text.split()).count("Blocks are treated as independent; windows within a block are not.") == 2
         assert "Best-hit identity per bait" in text
 
     def test_comparison_outputs(self, evaluate_output):

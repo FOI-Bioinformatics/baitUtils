@@ -49,7 +49,7 @@ The project follows a modular, well-factored architecture with clear separation 
 
 ### Comparative Analysis
 - **`comparative_analyzer.py`**: Multi-set comparison framework
-- **`differential_analysis.py`**: Window-level coverage tests, paired per-reference tests and per-bait identity tests with multiple-comparison correction
+- **`differential_analysis.py`**: Block permutation test on window depth, paired per-reference tests and per-bait identity tests with multiple-comparison correction
 - **`comparative_visualizations.py`**: Comparative plotting suite
 - **`comparative_report_generator.py`**: Comparative HTML reports
 
@@ -231,7 +231,8 @@ baitUtils evaluate -i oligos.fasta -r reference.fasta -o results/ \
 ### Architecture
 - **`evaluate.py`**: Main orchestrator integrating all analysis components
 - **`coverage_stats.py`**: Coverage statistics computation, including target and reference-group (`read_groups`, `group_summary`) summaries
-- **`quality_scorer.py`**: Quality score in 0-1 with Excellent/Good/Fair/Poor categories
+- **`quality_scorer.py`**: Quality score in 0-1 with Excellent/Good/Fair/Poor categories;
+  the depth target is `--target-coverage`, and the targets used are in `quality_score.targets`
 - **`reference_analyzer.py`**: Per-reference and per-window features with Spearman correlations against observed coverage
 - **`gap_analysis.py`**: Gap characterization with sequence correlation
 
@@ -251,7 +252,8 @@ baitUtils compare -r reference.fasta -o results/ \
 
 ### Comparative Framework
 - Each set is evaluated as in `evaluate` (same options)
-- Statistical tests on observed data: window depths (Wilcoxon paired by window, KS, Levene),
+- Statistical tests on observed data: window depths (block sign-flip permutation test on paired
+  window differences with a block bootstrap interval, `--block-windows`, `--seed`),
   per-reference metrics (Wilcoxon or Friedman), bait identity and gap sizes,
   adjusted with `--multiple-comparison-correction`; tests without valid input
   are reported as not applicable

@@ -289,7 +289,7 @@ class InteractivePlotter:
         else:
             _note(fig, "No quality scores", 1, 1)
 
-        targets = QualityScorer.DEFAULT_BENCHMARKS
+        targets = {**QualityScorer.DEFAULT_BENCHMARKS, **(self.quality_scores.get('targets') or {})}
         observed = {
             "Breadth": (self.coverage_stats.get('coverage_breadth'), targets['coverage_breadth']),
             "Mean depth": (self.coverage_stats.get('mean_depth'), targets['mean_depth']),

@@ -48,16 +48,16 @@ class TestIdentityTest:
 
 class TestWindowDepthTests:
     def test_paired_test_sees_a_shift_in_every_window(self):
-        """N-42: B = A + 1x in every window; KS, Mann-Whitney and Levene all said 'no difference'."""
+        """N-42: B = A + 1x in every window; the unpaired tests all said 'no difference'."""
         rng = np.random.default_rng(0)
         base = np.repeat(rng.integers(5, 60, size=20), 1000)
         a, b = _set("A", {'chr1': base}), _set("B", {'chr1': base + 1})
-        result = DifferentialAnalyzer().compare_coverage_distributions(b, a)
-        assert result.wilcoxon_test.applicable
-        assert result.wilcoxon_test.p_adjusted < 0.001
-        assert result.wilcoxon_test.effect_size == pytest.approx(1.0)      # B deeper in every window
-        assert result.wilcoxon_test.n == 20
-        assert result.ks_test.significance_level == "ns"                   # shape unchanged
+        result = DifferentialAnalyzer(block_windows=1).compare_window_depth(b, a)
+        assert result.test.applicable
+        assert result.test.p_adjusted < 0.001
+        assert result.mean_difference == pytest.approx(1.0)
+        assert result.fraction_set1_higher == 1.0                          # B deeper in every window
+        assert result.n_windows == 20
 
     def test_windows_are_paired_by_reference_name(self):
         """Pairs must not depend on the order in which each set stores its references."""
@@ -65,8 +65,8 @@ class TestWindowDepthTests:
         x, y = rng.integers(0, 20, 3000), rng.integers(40, 60, 3000)
         a = _set("A", {'chrX': x, 'chrY': y})
         b = _set("B", {'chrY': y, 'chrX': x})      # same data, other order
-        result = DifferentialAnalyzer().compare_coverage_distributions(a, b)
-        assert not result.wilcoxon_test.applicable    # identical depth in every window
+        result = DifferentialAnalyzer().compare_window_depth(a, b)
+        assert not result.test.applicable    # identical depth in every window
 
     def test_all_tied_mann_whitney_is_not_applicable(self):
         """N-45: all values tied gave 'applicable', p null and adjusted p 1.0."""
@@ -160,12 +160,12 @@ class TestCompareDetails:
         assert ComparativeAnalyzer._count_merged_regions(gaps) == 3     # touching intervals share no base
 
     def test_effect_panel_shows_only_signed_effects(self):
-        """N-49: KS D, the Levene ratio and Kendall's W were drawn as 'first set larger'."""
+        """N-49: effects without a sign or scale were drawn as 'first set larger'."""
         from baitUtils.comparative_visualizations import signed_effects
 
         def t(name, effect):
             return MagicMock(test_name=name, effect_size=effect)
-        tests = [("ks", t("Kolmogorov-Smirnov", 0.4)), ("lev", t("Levene", 0.18)), ("fr", t("Friedman", 0.5)),
+        tests = [("ks", t("Kolmogorov-Smirnov", 0.4)), ("bp", t("Block sign-flip permutation (paired windows)", 3.5)), ("fr", t("Friedman", 0.5)),
                  ("wx", t("Wilcoxon signed-rank (paired windows)", -0.6)), ("mw", t("Mann-Whitney U (gap sizes)", 0.2))]
         assert [label for label, _ in signed_effects(tests)] == ["wx", "mw"]
 

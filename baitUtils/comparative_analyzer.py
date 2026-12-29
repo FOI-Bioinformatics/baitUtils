@@ -216,7 +216,8 @@ class ComparativeAnalyzer:
         quality_scorer = QualityScorer(
             coverage_stats=coverage_stats,
             gap_analysis=gap_analysis,
-            reference_analysis=reference_analysis
+            reference_analysis=reference_analysis,
+            benchmarks={'mean_depth': self.target_coverage}
         )
         quality_score = quality_scorer.calculate_quality_score()
         
@@ -225,7 +226,8 @@ class ComparativeAnalyzer:
             coverage_stats=coverage_stats,
             gap_analysis=gap_analysis,
             reference_analysis=reference_analysis,
-            quality_score=quality_score
+            quality_score=quality_score,
+            targets={'mean_depth': self.target_coverage}
         )
         benchmark_results = benchmark_analyzer.run_full_benchmark()
         
