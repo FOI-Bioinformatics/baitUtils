@@ -501,6 +501,9 @@ class ComparativeReportGenerator:
         thresholds = QualityScorer.DEFAULT_THRESHOLDS
         weight_items = "".join(f"<li><strong>{name.replace('_', ' ').title()}</strong>: {weight:.0%}</li>"
                                for name, weight in weights.items())
+        targets = dict(QualityScorer.DEFAULT_BENCHMARKS)
+        if self.analyzer.oligo_sets:    # one --target-coverage for all sets
+            targets.update(self.analyzer.oligo_sets[0].quality_score.targets)
         legend = self.differential_analyzer.significance_legend() if self.differential_analyzer else "not run"
         mapper = self.metadata.get('mapper', getattr(self.analyzer, 'mapper', 'pblat'))
         body = f"""
@@ -511,7 +514,10 @@ class ComparativeReportGenerator:
 <li><strong>Gaps:</strong> runs below the minimum depth, at or above the minimum gap size, characterised by sequence features</li>
 <li><strong>Quality score:</strong> weighted sum of five component scores in 0-1 (below)</li>
 <li><strong>Statistical tests:</strong> a block permutation test on observed window depths; non-parametric tests on per-reference metrics, bait identities and gap lengths</li>
-<li><strong>Benchmarks:</strong> observed metrics against the design targets of QualityScorer.DEFAULT_BENCHMARKS</li>
+<li><strong>Benchmarks:</strong> observed metrics against the design targets: breadth {targets['coverage_breadth']:.0f}%,
+mean depth {targets['mean_depth']:g}x, uniformity (1 - Gini) {targets['depth_uniformity']:.1f}, mapping efficiency
+{targets['mapping_efficiency']:.0f}%, gaps at most {targets['gap_percentage']:.0f}% of the reference and
+{targets['largest_gap']:,} bp for the largest gap</li>
 <li><strong>Ranking:</strong> composite score in 0-1: quality score 40 %, coverage breadth (non-N bases) 25 %, mapping
 efficiency 20 %, and 15 % for the share of the reference not in gaps</li>
 </ol>

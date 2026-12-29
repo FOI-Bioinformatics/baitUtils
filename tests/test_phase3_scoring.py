@@ -33,17 +33,17 @@ class TestUniformity:
         even = QualityScorer({**STATS, 'coverage_gini': 0.1}, GAPS)._score_coverage_depth()
         uneven = QualityScorer({**STATS, 'coverage_gini': 0.7}, GAPS)._score_coverage_depth()
         assert even > uneven
-        # 1 - 0.2 = 0.8 reaches the target exactly; the depth half is 10/20 -> 0.5
+        # 1 - 0.2 = 0.8 reaches the target exactly; the depth half is 10/10 -> 1.0
         at_target = QualityScorer({**STATS, 'coverage_gini': 0.2}, GAPS)._score_coverage_depth()
-        assert at_target == pytest.approx((0.5 + 1.0) / 2)
+        assert at_target == pytest.approx((1.0 + 1.0) / 2)
         # the target can be overridden
         strict = QualityScorer({**STATS, 'coverage_gini': 0.2}, GAPS, benchmarks={'depth_uniformity': 0.9})
-        assert strict._score_coverage_depth() == pytest.approx((0.5 + 0.8 / 0.9) / 2)
+        assert strict._score_coverage_depth() == pytest.approx((1.0 + 0.8 / 0.9) / 2)
 
     def test_cv_is_only_a_fallback(self):
         without_gini = {k: v for k, v in STATS.items() if k != 'coverage_gini'}
         score = QualityScorer({**without_gini, 'coverage_cv': 0.5}, GAPS)._score_coverage_depth()
-        assert score == pytest.approx((0.5 + 1.0) / 2)
+        assert score == pytest.approx((1.0 + 1.0) / 2)
 
 
 class TestWeights:

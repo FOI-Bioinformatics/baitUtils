@@ -511,7 +511,7 @@ class InteractiveReportGenerator:
     def _create_methodology(self) -> None:
         params = self._params
         weights = QualityScorer.DEFAULT_WEIGHTS
-        targets = QualityScorer.DEFAULT_BENCHMARKS
+        targets = {**QualityScorer.DEFAULT_BENCHMARKS, **(self.quality_scores.get('targets') or {})}
         thresholds = QualityScorer.DEFAULT_THRESHOLDS
         weight_items = "".join(
             f"<li><strong>{name.replace('_', ' ').title()}</strong>: {weight:.0%}</li>" for name, weight in weights.items())
@@ -528,7 +528,7 @@ GC content, Shannon entropy, duplicated 6-mers, homopolymer runs and N content.<
 <h4>Quality score</h4>
 <p>The overall score is a weighted sum of five component scores in 0-1:</p>
 <ul>{weight_items}</ul>
-<p>Targets: breadth {targets['coverage_breadth']:.0f}%, mean depth {targets['mean_depth']:.0f}x, uniformity (1 - Gini)
+<p>Targets: breadth {targets['coverage_breadth']:.0f}%, mean depth {targets['mean_depth']:g}x, uniformity (1 - Gini)
 {targets['depth_uniformity']:.1f}, mapping efficiency {targets['mapping_efficiency']:.0f}%, gaps at most
 {targets['gap_percentage']:.0f}% of the reference and {targets['largest_gap']:,} bp for the largest gap. The reference
 difficulty component is breadth relative to the breadth expected for the reference's difficulty.
