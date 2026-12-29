@@ -17,7 +17,9 @@ Python 3.12. 0.7.0 computes coverage in `check` and `fill` with numpy, so
 bedtools is no longer needed, and replaces the selection in `fill` by a
 marginal-gain selection. 0.8.0 adds the `tile` command, target regions, a
 background screen, reference groups, identity tiers and duplicate reporting;
-`check` and `fill` no longer count N bases as uncovered.
+`check` and `fill` no longer count N bases as uncovered. 0.9.0 replaces the
+window depth tests in `compare` by a block permutation test and takes the
+depth target of the quality score from `--target-coverage`.
 
 ## Installation
 
@@ -390,7 +392,11 @@ the reference's difficulty, so a hard reference gets credit for the same
 breadth). With no base covered, uniformity is undefined and the benchmark
 reports it as not applicable. Categories are Excellent (0.85 or more), Good
 (0.70), Fair (0.50) and Poor. Weights and targets are documented in `QualityScorer` and can be
-overridden in code; weight overrides are normalised to sum to 1.
+overridden in code; weight overrides are normalised to sum to 1 and unknown
+keys are rejected. The depth target is `--target-coverage` (default 10). The
+targets used are recorded as `quality_score.targets` in `evaluation.json`;
+these are design targets of the score, not the BED target regions of
+`--targets` (`coverage_stats.targets`).
 
 Target regions (`--targets`) are described under [check](#check).
 
@@ -499,11 +505,13 @@ gap term, the share of the reference not in gaps (15 %).
 
 Statistical tests are computed on observed data:
 
-- Coverage distributions (two sets), on mean depth per 1000 bp window: a
-  Wilcoxon signed-rank test paired by window (both sets cover the same
-  windows) for a difference in depth, and Kolmogorov-Smirnov and Levene for
-  the shape and spread of the window depths (these treat windows as
-  independent)
+- Window depth (two sets), on mean depth per 1000 bp window: a block
+  sign-flip permutation test on the differences paired by window (both sets
+  cover the same windows), with a block bootstrap 95 % interval of the mean
+  difference (first set minus second). Blocks are `--block-windows`
+  consecutive windows (default 10) and `--seed` (default 0) sets the random
+  generator. The Kolmogorov-Smirnov D and the variance ratio are given as
+  descriptive values only
 - Per-reference metrics (breadth, mean depth, gap count): Wilcoxon
   signed-rank for two sets, Friedman for more, each reference being one
   paired observation
@@ -516,6 +524,14 @@ P-values are adjusted within each family of tests with
 valid input, for example a single reference sequence, are reported as not
 applicable rather than with a p-value. `--no-statistical-analysis` skips
 this section.
+
+The block test treats blocks as independent; windows within a block are not.
+Correlation that reaches beyond a block makes p and the interval optimistic.
+Blocks follow the references in name order and may span reference
+boundaries. With one block (10 windows or fewer at the default, for a single
+sequence 10 kb or less) the test is not applicable, and with fewer than 6
+blocks p cannot reach 0.05; the report shows the smallest attainable p. In
+`comparison.json` the result is `statistics.window_depth`.
 
 ## Workflow
 

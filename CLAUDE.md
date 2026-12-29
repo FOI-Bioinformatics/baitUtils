@@ -231,7 +231,8 @@ baitUtils evaluate -i oligos.fasta -r reference.fasta -o results/ \
 ### Architecture
 - **`evaluate.py`**: Main orchestrator integrating all analysis components
 - **`coverage_stats.py`**: Coverage statistics computation, including target and reference-group (`read_groups`, `group_summary`) summaries
-- **`quality_scorer.py`**: Quality score in 0-1 with Excellent/Good/Fair/Poor categories
+- **`quality_scorer.py`**: Quality score in 0-1 with Excellent/Good/Fair/Poor categories;
+  the depth target is `--target-coverage`, and the targets used are in `quality_score.targets`
 - **`reference_analyzer.py`**: Per-reference and per-window features with Spearman correlations against observed coverage
 - **`gap_analysis.py`**: Gap characterization with sequence correlation
 
