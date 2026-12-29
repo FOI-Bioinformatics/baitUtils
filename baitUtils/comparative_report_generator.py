@@ -338,17 +338,15 @@ class ComparativeReportGenerator:
             parts.append(f'<p class="note">With fewer than {SMALL_N} references the paired tests have little power and the '
                          f'effect sizes are unstable; read them as descriptive.</p>')
         if len(sets) == 2:
-            dist = da.compare_coverage_distributions(sets[0], sets[1])
-            rows = [self._test_row(label, test) for label, test in (
-                ("Depth distribution", dist.ks_test), ("Depth, paired by window", dist.wilcoxon_test),
-                ("Depth variability", dist.levene_test))]
-            parts.append(self._table(f"Mean depth per {dist.window_size:,} bp window, {_e(sets[0].name)} against "
-                                     f"{_e(sets[1].name)}. The depth test pairs each window with the same window "
-                                     "of the other set; KS and Levene treat windows as independent.",
-                                     self._test_head(), rows, numeric={2, 3, 4, 5, 6}))
+            window = da.compare_window_depth(sets[0], sets[1])
+            parts.append(self._window_table(window, da.n_permutations, da.seed))
             summary_rows = [[self._set_label(name), f"{s['mean']:.2f}", f"{s['median']:.2f}", f"{s['std']:.2f}",
-                             f"{s['q25']:.2f}", f"{s['q75']:.2f}", f"{s['windows']:,}"] for name, s in dist.summary_stats.items()]
-            parts.append(self._table("Window depth summary.", ["Set", "Mean", "Median", "SD", "Q1", "Q3", "Windows"],
+                             f"{s['q25']:.2f}", f"{s['q75']:.2f}", f"{s['windows']:,}"] for name, s in window.summary_stats.items()]
+            described = window.summary_stats[sets[0].name]
+            parts.append(self._table(f"Window depth summary. Descriptive only: Kolmogorov-Smirnov D "
+                                     f"{described['ks_d']:.3f}, variance ratio ({_e(sets[0].name)} / "
+                                     f"{_e(sets[1].name)}) {described['variance_ratio']:.3f}.",
+                                     ["Set", "Mean", "Median", "SD", "Q1", "Q3", "Windows"],
                                      summary_rows, numeric={1, 2, 3, 4, 5, 6}))
             identity = da.compare_oligo_identity(sets[0], sets[1])
             gap_test = da.analyze_gap_patterns(sets[0], sets[1])['gap_size_distribution']
@@ -356,6 +354,25 @@ class ComparativeReportGenerator:
                                      [self._test_row("Best-hit identity per bait", identity), self._test_row("Gap lengths", gap_test)],
                                      numeric={2, 3, 4, 5, 6}))
         return self._section("statistics", "Statistical tests", "".join(parts))
+
+    def _window_table(self, window, n_permutations: int, seed: int) -> str:
+        """The block permutation test of window depth, as a one-row table."""
+        def number(value, spec):
+            return "\u2013" if value is None or value != value else format(value, spec)
+
+        test = window.test
+        interval = ("\u2013" if window.ci_low != window.ci_low
+                    else f"{window.ci_low:+.3f} to {window.ci_high:+.3f}")
+        row = [number(window.mean_difference, "+.3f"), interval, number(window.fraction_set1_higher, ".3f"),
+               f"{window.n_blocks:,}", number(test.p_value, ".4f"), number(test.p_adjusted, ".4f"),
+               number(window.min_attainable_p, ".4g")]
+        caption = (f"Mean depth per {window.window_size:,} bp window, {_e(window.set1_name)} minus "
+                   f"{_e(window.set2_name)}, paired by window. Block sign-flip permutation test on blocks of "
+                   f"{window.block_windows} consecutive windows ({n_permutations:,} permutations, all sign "
+                   f"vectors if fewer; seed {seed}); block bootstrap 95 % interval. {_e(test.interpretation)}.")
+        head = ["Mean difference (x)", "95 % interval (x)", "Fraction of windows higher", "Blocks", "p",
+                "Adjusted p", "Smallest attainable p"]
+        return self._table(caption, head, [row], numeric=set(range(len(head))))
 
     @staticmethod
     def _test_head() -> List[str]:
@@ -492,7 +509,7 @@ class ComparativeReportGenerator:
 <li><strong>Coverage:</strong> per-position depth from the aligned blocks; breadth, depth and uniformity statistics</li>
 <li><strong>Gaps:</strong> runs below the minimum depth, at or above the minimum gap size, characterised by sequence features</li>
 <li><strong>Quality score:</strong> weighted sum of five component scores in 0-1 (below)</li>
-<li><strong>Statistical tests:</strong> non-parametric tests on observed window depths, per-reference metrics, bait identities and gap lengths</li>
+<li><strong>Statistical tests:</strong> a block permutation test on observed window depths; non-parametric tests on per-reference metrics, bait identities and gap lengths</li>
 <li><strong>Benchmarks:</strong> observed metrics against the design targets of QualityScorer.DEFAULT_BENCHMARKS</li>
 <li><strong>Ranking:</strong> composite score in 0-1: quality score 40 %, coverage breadth (non-N bases) 25 %, mapping
 efficiency 20 %, and 15 % for the share of the reference not in gaps</li>
@@ -503,9 +520,9 @@ efficiency 20 %, and 15 % for the share of the reference not in gaps</li>
 Fair &gt;= {thresholds['fair']}, otherwise Poor.</p>
 <h4>Statistical tests</h4>
 <ul>
-<li><strong>Wilcoxon signed-rank</strong> on mean depth per window, paired by window (both sets cover the same
-windows); <strong>Kolmogorov-Smirnov</strong> and <strong>Levene</strong> compare the shape and spread of the window
-depths and treat windows as independent (two sets)</li>
+<li><strong>Block sign-flip permutation</strong> on the difference in mean depth per window, paired by window (both
+sets cover the same windows), with the sign flipped per block of consecutive windows because neighbouring windows are
+not independent; block bootstrap interval of the mean difference (two sets)</li>
 <li><strong>Wilcoxon signed-rank (two sets) or Friedman (more)</strong> on per-reference breadth, mean depth and gap count,
 each reference being one paired observation</li>
 <li><strong>Mann-Whitney U</strong> on best-hit identity per bait and on gap lengths (two sets)</li>

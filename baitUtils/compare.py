@@ -183,6 +183,18 @@ def add_arguments(parser):
         default='fdr',
         help='Multiple comparison correction method (default: fdr)'
     )
+    parser.add_argument(
+        '--block-windows',
+        type=positive_int,
+        default=10,
+        help='Consecutive 1000 bp windows per block of the window depth permutation test (default: 10)'
+    )
+    parser.add_argument(
+        '--seed',
+        type=non_negative_int,
+        default=0,
+        help='Random seed of the permutation test and bootstrap (default: 0)'
+    )
     
     # Visualization parameters
     parser.add_argument(
@@ -266,7 +278,9 @@ def main(args):
         logging.info("Initializing statistical analysis...")
         differential_analyzer = DifferentialAnalyzer(
             significance_level=args.significance_level,
-            correction_method=args.multiple_comparison_correction
+            correction_method=args.multiple_comparison_correction,
+            block_windows=args.block_windows,
+            seed=args.seed
         )
     
     # Generate visualizations
@@ -300,6 +314,7 @@ def main(args):
                 'reference_analysis_window': args.reference_analysis_window,
                 'significance_level': args.significance_level,
                 'multiple_comparison_correction': args.multiple_comparison_correction,
+                'block_windows': args.block_windows, 'seed': args.seed,
             },
         },
     )
@@ -315,7 +330,7 @@ def main(args):
         statistics = {'per_reference_metrics': differential_analyzer.compare_quality_metrics(analyzer.oligo_sets)}
         if len(analyzer.oligo_sets) == 2:
             first, second = analyzer.oligo_sets
-            statistics['coverage_distribution'] = differential_analyzer.compare_coverage_distributions(first, second)
+            statistics['window_depth'] = differential_analyzer.compare_window_depth(first, second)
             statistics['bait_identity'] = differential_analyzer.compare_oligo_identity(first, second)
             statistics['gap_sizes'] = differential_analyzer.analyze_gap_patterns(first, second)
     json_file = write_json({
@@ -330,6 +345,7 @@ def main(args):
             'reference_analysis_window': args.reference_analysis_window,
             'significance_level': args.significance_level,
             'multiple_comparison_correction': args.multiple_comparison_correction,
+            'block_windows': args.block_windows, 'seed': args.seed,
         },
         'sets': [{
             'name': r.name, 'file': r.file_path,

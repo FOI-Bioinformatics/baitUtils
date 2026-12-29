@@ -21,7 +21,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from baitUtils.comparative_analyzer import ComparativeAnalyzer, OligoSetResult, ComparisonMetrics
-from baitUtils.differential_analysis import DifferentialAnalyzer, StatisticalTest, CoverageDistributionComparison
+from baitUtils.differential_analysis import DifferentialAnalyzer, StatisticalTest, PairedWindowComparison
 from baitUtils.comparative_visualizations import ComparativeVisualizer
 from baitUtils.comparative_report_generator import ComparativeReportGenerator
 from baitUtils.quality_scorer import QualityScore, QualityCategory
@@ -274,34 +274,25 @@ class TestDifferentialAnalyzer(unittest.TestCase):
         self.assertEqual(len(means), 3 * 20)
         self.assertAlmostEqual(float(np.mean(means)), float(np.mean(np.concatenate(list(self.arrays1.values())))), places=6)
     
-    def test_compare_coverage_distributions_detects_depth_difference(self):
-        comparison = self.analyzer.compare_coverage_distributions(self.set1, self.set2)
-        self.assertIsInstance(comparison, CoverageDistributionComparison)
+    def test_compare_window_depth_detects_depth_difference(self):
+        comparison = self.analyzer.compare_window_depth(self.set1, self.set2)
+        self.assertIsInstance(comparison, PairedWindowComparison)
         self.assertEqual(comparison.window_size, 100)
-        for test in (comparison.ks_test, comparison.wilcoxon_test):
-            self.assertTrue(test.applicable)
-            self.assertTrue(0.0 <= test.p_value <= 1.0)
-            self.assertIsNotNone(test.p_adjusted)
-            self.assertGreaterEqual(test.p_adjusted, test.p_value)
-            self.assertLess(test.p_adjusted, 0.001)
-        # KS treats the 2 x 60 windows as independent; the paired test uses the
-        # 60 window pairs (all differ here)
-        self.assertEqual(comparison.ks_test.n, 120)
-        self.assertEqual(comparison.wilcoxon_test.n, 60)
-        # Set1 has lower depth: the matched-pairs rank-biserial correlation is negative
-        self.assertLess(comparison.wilcoxon_test.effect_size, 0)
+        # 60 window pairs in 6 blocks of 10, all 64 sign vectors enumerated
+        self.assertEqual((comparison.n_windows, comparison.n_blocks), (60, 6))
+        self.assertTrue(comparison.test.applicable)
+        self.assertAlmostEqual(comparison.test.p_value, 2 / 64)
+        self.assertAlmostEqual(comparison.min_attainable_p, 2 / 64)
+        # Set1 has lower depth
+        self.assertLess(comparison.mean_difference, 0)
+        self.assertLess(comparison.ci_high, 0)
         self.assertEqual(comparison.summary_stats['Set1']['windows'], 60)
         self.assertLess(comparison.summary_stats['Set1']['mean'], comparison.summary_stats['Set2']['mean'])
-    
-    def test_compare_coverage_distributions_is_deterministic(self):
-        first = self.analyzer.compare_coverage_distributions(self.set1, self.set2)
-        second = self.analyzer.compare_coverage_distributions(self.set1, self.set2)
-        self.assertEqual(first.ks_test.p_value, second.ks_test.p_value)
     
     def test_missing_arrays_raise(self):
         bare = self._make_set('Bare', {}, {})
         with self.assertRaises(ValueError):
-            self.analyzer.compare_coverage_distributions(bare, self.set2)
+            self.analyzer.compare_window_depth(bare, self.set2)
     
     def test_compare_quality_metrics_paired_wilcoxon(self):
         results = self.analyzer.compare_quality_metrics([self.set1, self.set2])

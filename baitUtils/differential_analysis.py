@@ -7,13 +7,17 @@ Statistical comparison of oligo sets evaluated against the same reference.
 
 All tests run on observed data:
 
-- Coverage distributions are compared on mean depth per non-overlapping
-  window (default 1000 bp) taken from the per-base coverage arrays. Windows
-  are used rather than bases because neighbouring bases under one bait are
-  not independent observations. Both sets cover the same windows, so the
-  location test is paired (Wilcoxon signed-rank on the per-window
-  differences); Kolmogorov-Smirnov and Levene compare the distributions'
-  shape and spread and treat the windows as independent.
+- Window depth is compared on mean depth per non-overlapping window (default
+  1000 bp) taken from the per-base coverage arrays. Both sets cover the same
+  windows, so the test is paired on the per-window differences (first set
+  minus second). Neighbouring windows are not independent, so the windows
+  are grouped into blocks of consecutive windows (default 10) and the sign
+  of each block is flipped as a unit (block sign-flip permutation test).
+  Blocks are taken over the windows of the shared references sorted by name,
+  the remainder forming the last block, and may span reference boundaries.
+  The interval of the mean difference comes from a block bootstrap. The
+  Kolmogorov-Smirnov D and the variance ratio of the window depths are
+  reported as descriptive values only.
 - Per-reference metrics (breadth, mean depth, gap count) are compared with
   paired tests across references (Wilcoxon signed-rank for two sets,
   Friedman for more). With fewer than two references the test is reported
@@ -55,15 +59,33 @@ class StatisticalTest:
 
 
 @dataclass
-class CoverageDistributionComparison:
-    """Comparison of window-level coverage depth between two oligo sets."""
+class PairedWindowComparison:
+    """Paired comparison of window mean depth between two oligo sets."""
     set1_name: str
     set2_name: str
-    ks_test: StatisticalTest
-    wilcoxon_test: StatisticalTest      # paired, per window
-    levene_test: StatisticalTest
-    summary_stats: Dict[str, Dict[str, float]]
-    window_size: int = 1000
+    window_size: int
+    block_windows: int
+    n_windows: int
+    n_blocks: int
+    mean_difference: float        # mean over windows of (set1 - set2) window mean depth
+    ci_low: float                 # 2.5 % block bootstrap percentile
+    ci_high: float                # 97.5 %
+    fraction_set1_higher: float   # fraction of windows with set1 > set2
+    min_attainable_p: float       # 2 / 2**n_blocks (exact) or 1 / (n_permutations + 1)
+    test: StatisticalTest         # effect_size = mean_difference
+    summary_stats: Dict[str, Dict[str, float]]   # per set; ks_d and variance_ratio (set1/set2) are descriptive
+
+
+BLOCK_TEST = "Block sign-flip permutation (paired windows)"
+# Largest number of entries (draws x blocks) held at once when resampling
+BATCH_ENTRIES = 2 ** 22
+
+
+def _batches(n_draws: int, n_blocks: int):
+    """(start, size) of batches of at most BATCH_ENTRIES entries."""
+    step = max(1, BATCH_ENTRIES // n_blocks)
+    for start in range(0, n_draws, step):
+        yield start, min(step, n_draws - start)
 
 
 def _not_applicable(test_name: str, reason: str, n: int = 0) -> StatisticalTest:
@@ -103,18 +125,28 @@ class DifferentialAnalyzer:
     }
 
     def __init__(self, significance_level: float = 0.05, correction_method: str = 'fdr',
-                 window_size: int = 1000):
+                 window_size: int = 1000, block_windows: int = 10, n_permutations: int = 9999,
+                 n_bootstrap: int = 2000, seed: int = 0):
         """
         Args:
             significance_level: Alpha used to call a difference significant
             correction_method: 'bonferroni', 'holm', 'fdr' or 'none'
-            window_size: Window length in bp for coverage distribution tests
+            window_size: Window length in bp for the window depth comparison
+            block_windows: Consecutive windows per block of the permutation test
+            n_permutations: Random sign vectors; all are enumerated if there are no more
+            n_bootstrap: Block bootstrap draws for the interval of the mean difference
+            seed: Seed of the random generator
         """
         if correction_method not in ('bonferroni', 'holm', 'fdr', 'none'):
             raise ValueError(f"Unknown correction method: {correction_method}")
         self.significance_level = significance_level
         self.correction_method = correction_method
         self.window_size = window_size
+        self.block_windows = block_windows
+        self.n_permutations = n_permutations
+        self.n_bootstrap = n_bootstrap
+        self.seed = seed
+        self._window_cache: Dict[tuple, tuple] = {}
         # Star labels scale with alpha: '*' at alpha, '**' at alpha/5, '***' at alpha/50
         # (0.05, 0.01 and 0.001 for the default alpha of 0.05)
         self.alpha_levels = {significance_level / 50: '***', significance_level / 5: '**',
@@ -131,7 +163,7 @@ class DifferentialAnalyzer:
         if not arrays:
             raise ValueError(
                 f"Oligo set '{oligo_set.name}' has no coverage arrays; "
-                "coverage distribution tests need per-base coverage")
+                "window depth tests need per-base coverage")
         means = []
         for ref in (sorted(arrays) if references is None else references):
             arr = np.asarray(arrays[ref], dtype=float)
@@ -142,69 +174,115 @@ class DifferentialAnalyzer:
                 means.append(np.array([arr[n_full * self.window_size:].mean()]))
         return np.concatenate(means) if means else np.array([])
 
-    # --------------------------------------------------- coverage distribution
-    def compare_coverage_distributions(self, set1: OligoSetResult,
-                                       set2: OligoSetResult) -> CoverageDistributionComparison:
+    # ------------------------------------------------------------ window depth
+    def compare_window_depth(self, set1: OligoSetResult, set2: OligoSetResult) -> PairedWindowComparison:
         """
-        Compare window-level coverage depth between two oligo sets. Windows
-        are paired by reference and position (the references both sets
-        share), so the location test is a Wilcoxon signed-rank test on the
-        per-window differences; KS and Levene treat windows as independent.
+        Block sign-flip permutation test on the paired differences of window
+        mean depth (set1 - set2), over the references both sets share. The
+        result for a pair of sets is computed once per analyzer.
         """
+        key = (id(set1), id(set2))
+        if key not in self._window_cache:
+            # the sets are kept with the result so that their ids stay unique
+            self._window_cache[key] = (set1, set2, self._paired_windows(set1, set2))
+        return self._window_cache[key][2]
+
+    def _paired_windows(self, set1: OligoSetResult, set2: OligoSetResult) -> PairedWindowComparison:
         shared = sorted(set(set1.coverage_arrays or {}) & set(set2.coverage_arrays or {}))
         if not shared:
             # raises the usual error for a set without coverage arrays
             self._window_means(set1), self._window_means(set2)
         w1 = self._window_means(set1, shared)
         w2 = self._window_means(set2, shared)
-        n1, n2 = len(w1), len(w2)
+        nan = float('nan')
+        mean_diff = ci_low = ci_high = higher = min_p = nan
+        n_windows = min(len(w1), len(w2))
+        n_blocks = -(-n_windows // self.block_windows)
 
-        if n1 < 2 or n2 < 2 or n1 != n2:
-            reason = (f"only {min(n1, n2)} window(s) of {self.window_size} bp" if min(n1, n2) < 2
-                      else "the sets' references differ in length")
-            ks = _not_applicable("Kolmogorov-Smirnov", reason, n1 + n2)
-            wx = _not_applicable("Wilcoxon signed-rank (paired windows)", reason, n1)
-            lev = _not_applicable("Levene", reason, n1 + n2)
+        if len(w1) != len(w2) or n_windows == 0:
+            reason = "the sets' references differ in length" if len(w1) != len(w2) else "no windows"
+            test = _not_applicable(BLOCK_TEST, reason, n_blocks)
         else:
-            ks_stat, ks_p = stats.ks_2samp(w1, w2)
-            ks = self._test("Kolmogorov-Smirnov", ks_stat, ks_p, ks_stat,
-                            "window depth distributions (windows treated as independent)",
-                            f"D={ks_stat:.3f}", n1 + n2)
-
             diff = w1 - w2
-            nonzero = int(np.count_nonzero(diff))
-            if nonzero == 0:
-                wx = _not_applicable("Wilcoxon signed-rank (paired windows)",
-                                     "identical depth in every window", n1)
+            starts = np.arange(0, n_windows, self.block_windows)
+            sums = np.add.reduceat(diff, starts)
+            sizes = np.diff(np.append(starts, n_windows)).astype(float)
+            mean_diff = float(diff.mean())
+            higher = float(np.mean(diff > 0))
+            exact = 2 ** n_blocks <= self.n_permutations
+            min_p = 2 / 2 ** n_blocks if exact else 1 / (self.n_permutations + 1)
+            if not np.any(diff):
+                mean_diff = ci_low = ci_high = 0.0
+                test = _not_applicable(BLOCK_TEST, "identical depth in every window", n_blocks)
+            elif n_blocks < 2:
+                test = _not_applicable(
+                    BLOCK_TEST, f"only one block of {self.block_windows} windows of {self.window_size} bp",
+                    n_blocks)
             else:
-                wx_stat, wx_p = stats.wilcoxon(w1, w2)
-                effect = _matched_rank_biserial(diff)     # positive when set1 is deeper
-                wx = self._test("Wilcoxon signed-rank (paired windows)", wx_stat, wx_p, effect,
-                                "window depth (paired by window)",
-                                f"W={wx_stat:g}, {nonzero} of {n1} windows differ", nonzero)
+                rng = np.random.default_rng(self.seed)
+                p_value = self._sign_flip_p(sums, rng, exact)
+                ci_low, ci_high = self._bootstrap_interval(sums, sizes, rng)
+                test = self._test(BLOCK_TEST, abs(mean_diff), p_value, mean_diff,
+                                  "window depth (paired by window)",
+                                  f"mean difference {mean_diff:+.3g}x, {n_blocks} blocks", n_blocks)
+                self._adjust([test])
 
-            if np.allclose(w1, w1[0]) and np.allclose(w2, w2[0]):
-                lev = _not_applicable("Levene", "no variance in either set", n1 + n2)
+        return PairedWindowComparison(
+            set1_name=set1.name, set2_name=set2.name, window_size=self.window_size,
+            block_windows=self.block_windows, n_windows=n_windows, n_blocks=n_blocks,
+            mean_difference=mean_diff, ci_low=ci_low, ci_high=ci_high, fraction_set1_higher=higher,
+            min_attainable_p=min_p, test=test,
+            summary_stats=self._window_summary(set1.name, w1, set2.name, w2))
+
+    def _sign_flip_p(self, sums: np.ndarray, rng: np.random.Generator, exact: bool) -> float:
+        """
+        Two-sided p-value of |sum of block sums| under random block signs;
+        exact over all sign vectors, otherwise with n_permutations draws.
+        """
+        n_blocks = len(sums)
+        n_draws = 2 ** n_blocks if exact else self.n_permutations
+        total = sums.sum()
+        # tolerance so that sign vectors tied with the observed one are counted
+        threshold = abs(total) - 1e-12 * np.abs(sums).sum()
+        count = 0
+        for start, size in _batches(n_draws, n_blocks):
+            if exact:
+                flips = (np.arange(start, start + size)[:, None] >> np.arange(n_blocks)) & 1
             else:
-                lev_stat, lev_p = stats.levene(w1, w2)
-                var_ratio = (np.var(w1, ddof=1) / np.var(w2, ddof=1)) if np.var(w2, ddof=1) > 0 else float('inf')
-                lev = self._test("Levene", lev_stat, lev_p, var_ratio,
-                                 "window depth variability (windows treated as independent)",
-                                 f"W={lev_stat:.3f}", n1 + n2)
+                flips = rng.integers(0, 2, size=(size, n_blocks), dtype=np.int8)
+            flipped = total - 2.0 * (flips.astype(float) @ sums)
+            count += int(np.count_nonzero(np.abs(flipped) >= threshold))
+        return count / n_draws if exact else (1 + count) / (n_draws + 1)
 
-        self._adjust([ks, wx, lev])
+    def _bootstrap_interval(self, sums: np.ndarray, sizes: np.ndarray, rng: np.random.Generator):
+        """2.5 and 97.5 percentiles of the mean difference over resampled blocks."""
+        means = np.empty(self.n_bootstrap)
+        for start, size in _batches(self.n_bootstrap, len(sums)):
+            picks = rng.integers(0, len(sums), size=(size, len(sums)))
+            means[start:start + size] = sums[picks].sum(axis=1) / sizes[picks].sum(axis=1)
+        low, high = np.percentile(means, [2.5, 97.5])
+        return float(low), float(high)
+
+    @staticmethod
+    def _window_summary(name1: str, w1: np.ndarray, name2: str, w2: np.ndarray) -> Dict[str, Dict[str, float]]:
+        ks_d = variance_ratio = float('nan')
+        if len(w1) and len(w2):
+            ks_d = float(stats.ks_2samp(w1, w2).statistic)
+        if len(w1) > 1 and len(w2) > 1:
+            var1, var2 = np.var(w1, ddof=1), np.var(w2, ddof=1)
+            if var2 > 0:
+                variance_ratio = float(var1 / var2)
 
         def summary(w: np.ndarray) -> Dict[str, float]:
-            return {
-                'mean': float(np.mean(w)), 'median': float(np.median(w)), 'std': float(np.std(w, ddof=1)) if len(w) > 1 else 0.0,
-                'q25': float(np.percentile(w, 25)), 'q75': float(np.percentile(w, 75)),
-                'windows': int(len(w)),
-            }
+            values = {'mean': float('nan'), 'median': float('nan'), 'std': 0.0, 'q25': float('nan'),
+                      'q75': float('nan')}
+            if len(w):
+                values = {'mean': float(np.mean(w)), 'median': float(np.median(w)),
+                          'std': float(np.std(w, ddof=1)) if len(w) > 1 else 0.0,
+                          'q25': float(np.percentile(w, 25)), 'q75': float(np.percentile(w, 75))}
+            return {**values, 'windows': int(len(w)), 'ks_d': ks_d, 'variance_ratio': variance_ratio}
 
-        return CoverageDistributionComparison(
-            set1_name=set1.name, set2_name=set2.name, ks_test=ks, wilcoxon_test=wx,
-            levene_test=lev, summary_stats={set1.name: summary(w1), set2.name: summary(w2)},
-            window_size=self.window_size)
+        return {name1: summary(w1), name2: summary(w2)}
 
     # ------------------------------------------------------ per-reference tests
     def compare_quality_metrics(self, oligo_sets: List[OligoSetResult]) -> Dict[str, StatisticalTest]:

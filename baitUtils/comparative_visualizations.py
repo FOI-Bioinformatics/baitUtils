@@ -58,9 +58,9 @@ def signed_effects(tests):
     """
     The (label, test) pairs whose effect size has a direction: the
     rank-biserial correlations of the Wilcoxon and Mann-Whitney tests, both
-    in -1..1 and positive when the first set is larger. KS D, the Levene
-    variance ratio and Kendall's W are never negative and stay in the
-    report's tables instead of a "first set larger" axis.
+    in -1..1 and positive when the first set is larger. The block permutation
+    test is left out because its effect is in depth units, and Kendall's W
+    because it is never negative; both stay in the report's tables.
     """
     return [(label, t) for label, t in tests if np.isfinite(t.effect_size)
             and t.test_name.startswith(("Wilcoxon", "Mann-Whitney"))]
@@ -198,9 +198,8 @@ class ComparativeVisualizer:
         tests = differential_analyzer.compare_quality_metrics(oligo_sets)
         rows: List[tuple] = [(m.replace('_', ' '), t) for m, t in tests.items()]
         if len(oligo_sets) == 2:
-            dist = differential_analyzer.compare_coverage_distributions(oligo_sets[0], oligo_sets[1])
-            rows += [("window depth: KS", dist.ks_test), ("window depth: paired Wilcoxon", dist.wilcoxon_test),
-                     ("window depth: Levene", dist.levene_test)]
+            window_depth = differential_analyzer.compare_window_depth(oligo_sets[0], oligo_sets[1])
+            rows.append(("window depth: block permutation", window_depth.test))
             identity = differential_analyzer.compare_oligo_identity(oligo_sets[0], oligo_sets[1])
             rows.append(("bait identity", identity))
             gap_test = differential_analyzer.analyze_gap_patterns(oligo_sets[0], oligo_sets[1])
