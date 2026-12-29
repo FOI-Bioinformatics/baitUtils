@@ -508,7 +508,8 @@ Statistical tests are computed on observed data:
 - Window depth (two sets), on mean depth per 1000 bp window: a block
   sign-flip permutation test on the differences paired by window (both sets
   cover the same windows), with a block bootstrap 95 % interval of the mean
-  difference (first set minus second). Blocks are `--block-windows`
+  difference (first set minus second), reported with 10 blocks or more.
+  Blocks are `--block-windows`
   consecutive windows (default 10) and `--seed` (default 0) sets the random
   generator. The Kolmogorov-Smirnov D and the variance ratio are given as
   descriptive values only
@@ -530,8 +531,13 @@ Correlation that reaches beyond a block makes p and the interval optimistic.
 Blocks follow the references in name order and may span reference
 boundaries. With one block (10 windows or fewer at the default, for a single
 sequence 10 kb or less) the test is not applicable, and with fewer than 6
-blocks p cannot reach 0.05; the report shows the smallest attainable p. In
-`comparison.json` the result is `statistics.window_depth`.
+blocks p cannot reach 0.05; the report shows the smallest attainable p. With
+fewer than 10 blocks the interval is not reported (`ci_low` and `ci_high` are
+null), since the block bootstrap interval is too narrow with few blocks; at
+the default this needs more than 90 kb of reference. For references below
+about 50 kb, consider a smaller `--block-windows`; shorter blocks make the
+independence assumption weaker. In `comparison.json` the result is
+`statistics.window_depth`.
 
 ## Workflow
 

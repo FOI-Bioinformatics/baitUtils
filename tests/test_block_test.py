@@ -5,12 +5,14 @@ compare.
 
 import json
 import tracemalloc
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
 from baitUtils.comparative_analyzer import OligoSetResult
+from baitUtils.comparative_report_generator import ComparativeReportGenerator
 from baitUtils.differential_analysis import DifferentialAnalyzer
 
 
@@ -57,7 +59,73 @@ def test_short_last_block_is_weighted_by_its_windows():
     assert r.n_blocks == 2 and r.mean_difference == pytest.approx(2.0)
     # block sums 2 and 4: only ++ and -- reach |6|
     assert r.test.p_value == 0.5
-    assert (r.ci_low, r.ci_high) == (pytest.approx(1.0), pytest.approx(4.0))
+    assert np.isnan(r.ci_low) and np.isnan(r.ci_high)          # fewer than 10 blocks
+
+
+def test_short_last_block_in_the_interval():
+    # 19 windows in 10 blocks, the last one short: d = 1 except 4 in the last window
+    a = _set("A", {'chr1': np.zeros(19000)})
+    b = _set("B", {'chr1': np.repeat([1] * 18 + [4], 1000)})
+    r = DifferentialAnalyzer(block_windows=2).compare_window_depth(b, a)
+    assert r.n_blocks == 10 and r.mean_difference == pytest.approx(22 / 19)
+    assert r.ci_low == pytest.approx(1.0) and r.ci_high >= r.mean_difference
+
+
+def test_three_blocks_no_interval_and_alpha_out_of_reach():
+    a = _set("A", {'chr1': np.full(30000, 9)})
+    b = _set("B", {'chr1': np.full(30000, 3)})
+    r = DifferentialAnalyzer().compare_window_depth(a, b)
+    assert r.n_blocks == 3 and r.min_attainable_p == 0.25 and r.test.applicable
+    assert np.isnan(r.ci_low) and np.isnan(r.ci_high)
+    assert r.test.interpretation == "Cannot reach alpha 0.05 with 3 blocks (smallest attainable p 0.25)"
+
+
+@pytest.mark.parametrize("n_blocks, reported", [(9, False), (10, True)])
+def test_interval_needs_ten_blocks(n_blocks, reported):
+    a = _set("A", {'chr1': np.full(n_blocks * 1000, 2)})
+    b = _set("B", {'chr1': np.full(n_blocks * 1000, 1)})
+    r = DifferentialAnalyzer(block_windows=1).compare_window_depth(a, b)
+    assert np.isfinite(r.ci_low) is np.bool_(reported)
+
+
+def test_disjoint_references_not_applicable():
+    r = DifferentialAnalyzer().compare_window_depth(_set("A", {'chr1': np.ones(3000)}),
+                                                    _set("B", {'chr2': np.ones(3000)}))
+    assert not r.test.applicable and "the sets share no reference" in r.test.interpretation
+    assert r.n_windows == 0 and np.isnan(r.mean_difference)
+
+
+def test_references_of_different_length_not_applicable():
+    r = DifferentialAnalyzer().compare_window_depth(_set("A", {'chr1': np.ones(3000)}),
+                                                    _set("B", {'chr1': np.ones(5000)}))
+    assert not r.test.applicable and "differ in length" in r.test.interpretation
+    assert np.isnan(r.mean_difference)
+
+
+def _report_tables(a, b):
+    analyzer = MagicMock()
+    analyzer.oligo_sets = [a, b]
+    da = DifferentialAnalyzer()
+    generator = ComparativeReportGenerator(analyzer, Path("."), differential_analyzer=da)
+    return generator._generate_statistical_analysis()
+
+
+def test_report_few_blocks_and_undefined_values():
+    # B has constant depth 0: the variance ratio is undefined
+    a = _set("A", {'chr1': np.repeat([3, 6, 9], 10000)})
+    b = _set("B", {'chr1': np.zeros(30000)})
+    html = _report_tables(a, b)
+    assert "Cannot reach alpha 0.05 with 3 blocks" in html and "No difference in window depth" not in html
+    assert ("Interval not reported with fewer than 10 blocks: the block bootstrap interval is too "
+            "narrow with few blocks.") in html
+    assert "block bootstrap 95 % interval" not in html
+    assert "Fraction of windows with A higher" in html
+    assert "variance ratio (A / B) \u2013." in html and ">nan<" not in html and " nan" not in html
+
+
+def test_report_dashes_for_sets_without_shared_reference():
+    html = _report_tables(_set("A", {'chr1': np.ones(3000)}), _set("B", {'chr2': np.ones(3000)}))
+    assert ">nan<" not in html and " nan" not in html
 
 
 def test_one_block_not_applicable():
@@ -126,6 +194,7 @@ def test_compare_json_window_depth_key(dataset, tmp_path, run_cli, fake_pblat):
     window_depth = data["statistics"]["window_depth"]
     assert {"mean_difference", "ci_low", "ci_high", "n_blocks", "test"} <= set(window_depth)
     assert window_depth["n_blocks"] == 5                  # chrA 3 kb and chrB 2 kb, 1 kb windows
+    assert window_depth["ci_low"] is None and window_depth["ci_high"] is None
     assert "coverage_distribution" not in data["statistics"]
     assert data["parameters"]["block_windows"] == 1 and data["parameters"]["seed"] == 7
     html = next(out.glob("*.html")).read_text()

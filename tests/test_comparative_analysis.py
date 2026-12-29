@@ -285,7 +285,7 @@ class TestDifferentialAnalyzer(unittest.TestCase):
         self.assertAlmostEqual(comparison.min_attainable_p, 2 / 64)
         # Set1 has lower depth
         self.assertLess(comparison.mean_difference, 0)
-        self.assertLess(comparison.ci_high, 0)
+        self.assertTrue(np.isnan(comparison.ci_high))     # fewer than 10 blocks
         self.assertEqual(comparison.summary_stats['Set1']['windows'], 60)
         self.assertLess(comparison.summary_stats['Set1']['mean'], comparison.summary_stats['Set2']['mean'])
     

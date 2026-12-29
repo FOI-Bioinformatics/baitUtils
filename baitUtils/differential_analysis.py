@@ -15,7 +15,8 @@ All tests run on observed data:
   of each block is flipped as a unit (block sign-flip permutation test).
   Blocks are taken over the windows of the shared references sorted by name,
   the remainder forming the last block, and may span reference boundaries.
-  The interval of the mean difference comes from a block bootstrap. The
+  The interval of the mean difference comes from a block bootstrap and is
+  reported with 10 blocks or more. The
   Kolmogorov-Smirnov D and the variance ratio of the window depths are
   reported as descriptive values only.
 - Per-reference metrics (breadth, mean depth, gap count) are compared with
@@ -68,7 +69,7 @@ class PairedWindowComparison:
     n_windows: int
     n_blocks: int
     mean_difference: float        # mean over windows of (set1 - set2) window mean depth
-    ci_low: float                 # 2.5 % block bootstrap percentile
+    ci_low: float                 # 2.5 % block bootstrap percentile; NaN below MIN_BLOCKS_FOR_INTERVAL
     ci_high: float                # 97.5 %
     fraction_set1_higher: float   # fraction of windows with set1 > set2
     min_attainable_p: float       # 2 / 2**n_blocks (exact) or 1 / (n_permutations + 1)
@@ -79,6 +80,9 @@ class PairedWindowComparison:
 BLOCK_TEST = "Block sign-flip permutation (paired windows)"
 # Largest number of entries (draws x blocks) held at once when resampling
 BATCH_ENTRIES = 2 ** 22
+# Fewest blocks for which the bootstrap interval is reported; with fewer it is
+# too narrow (its coverage falls well below the nominal 95 %)
+MIN_BLOCKS_FOR_INTERVAL = 10
 
 
 def _batches(n_draws: int, n_blocks: int):
@@ -200,7 +204,10 @@ class DifferentialAnalyzer:
         n_blocks = -(-n_windows // self.block_windows)
 
         if len(w1) != len(w2) or n_windows == 0:
-            reason = "the sets' references differ in length" if len(w1) != len(w2) else "no windows"
+            if not shared:
+                reason = "the sets share no reference"
+            else:
+                reason = "the sets' references differ in length" if len(w1) != len(w2) else "no windows"
             test = _not_applicable(BLOCK_TEST, reason, n_blocks)
         else:
             diff = w1 - w2
@@ -221,11 +228,16 @@ class DifferentialAnalyzer:
             else:
                 rng = np.random.default_rng(self.seed)
                 p_value = self._sign_flip_p(sums, rng, exact)
-                ci_low, ci_high = self._bootstrap_interval(sums, sizes, rng)
+                if n_blocks >= MIN_BLOCKS_FOR_INTERVAL:
+                    ci_low, ci_high = self._bootstrap_interval(sums, sizes, rng)
                 test = self._test(BLOCK_TEST, abs(mean_diff), p_value, mean_diff,
                                   "window depth (paired by window)",
                                   f"mean difference {mean_diff:+.3g}x, {n_blocks} blocks", n_blocks)
                 self._adjust([test])
+                if min_p > self.significance_level:
+                    # no result at this block count could be called a difference
+                    test.interpretation = (f"Cannot reach alpha {self.significance_level:g} with {n_blocks} blocks "
+                                           f"(smallest attainable p {min_p:.3g})")
 
         return PairedWindowComparison(
             set1_name=set1.name, set2_name=set2.name, window_size=self.window_size,

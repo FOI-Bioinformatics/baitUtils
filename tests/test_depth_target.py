@@ -53,7 +53,7 @@ def test_benchmark_ratios_capped():
 
 
 def test_zero_depth_target_gives_a_ratio_of_one():
-    """--min-coverage 0 allows --target-coverage 0."""
+    """Only an API call can give 0 (--min-coverage is positive); it must not divide by zero."""
     scorer = QualityScorer(STATS, GAPS, benchmarks={"mean_depth": 0.0})
     assert scorer.calculate_quality_score().benchmarks["depth_ratio"] == 1.0
 
@@ -80,6 +80,6 @@ def test_compare_passes_target_coverage(dataset, tmp_path, run_cli, fake_pblat):
     run_cli(["compare", "-r", dataset["reference"], "-o", out, "--target-coverage", "5",
              "--sets", f"full:{dataset['baits']}", f"subset:{dataset['baits_subset']}"])
     record = json.loads((out / "comparison.json").read_text())
-    assert '"mean_depth": 5.0' in json.dumps(record)
+    assert [s["quality_score"]["targets"]["mean_depth"] for s in record["sets"]] == [5.0, 5.0]
     html = next(out.glob("*.html")).read_text()
     assert "mean depth 5x" in html
