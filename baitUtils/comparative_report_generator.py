@@ -369,7 +369,8 @@ class ComparativeReportGenerator:
         caption = (f"Mean depth per {window.window_size:,} bp window, {_e(window.set1_name)} minus "
                    f"{_e(window.set2_name)}, paired by window. Block sign-flip permutation test on blocks of "
                    f"{window.block_windows} consecutive windows ({n_permutations:,} permutations, all sign "
-                   f"vectors if fewer; seed {seed}); block bootstrap 95 % interval. {_e(test.interpretation)}.")
+                   f"vectors if fewer; seed {seed}); block bootstrap 95 % interval. Blocks are treated as independent; "
+                   f"windows within a block are not. {_e(test.interpretation)}.")
         head = ["Mean difference (x)", "95 % interval (x)", "Fraction of windows higher", "Blocks", "p",
                 "Adjusted p", "Smallest attainable p"]
         return self._table(caption, head, [row], numeric=set(range(len(head))))
@@ -522,7 +523,8 @@ Fair &gt;= {thresholds['fair']}, otherwise Poor.</p>
 <ul>
 <li><strong>Block sign-flip permutation</strong> on the difference in mean depth per window, paired by window (both
 sets cover the same windows), with the sign flipped per block of consecutive windows because neighbouring windows are
-not independent; block bootstrap interval of the mean difference (two sets)</li>
+not independent; block bootstrap interval of the mean difference (two sets). Blocks are treated as independent;
+windows within a block are not. Correlation that reaches beyond a block makes p and the interval optimistic</li>
 <li><strong>Wilcoxon signed-rank (two sets) or Friedman (more)</strong> on per-reference breadth, mean depth and gap count,
 each reference being one paired observation</li>
 <li><strong>Mann-Whitney U</strong> on best-hit identity per bait and on gap lengths (two sets)</li>
