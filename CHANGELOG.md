@@ -32,12 +32,12 @@
   with fewer than 6 blocks p cannot reach 0.05. The report shows the smallest
   attainable p.
 - The depth target of the quality score is `--target-coverage` (default 10)
-  instead of a fixed 20x. Default runs with mean depth between 10x and 20x
-  therefore get a higher score than with 0.8.0, and `depth_ratio` in
+  instead of a fixed 20x. Default runs with mean depth below 20x therefore
+  get a higher score than with 0.8.0, and `depth_ratio` in
   `quality_score.benchmarks` changes. Scores from 0.8.0 and 0.9.0 are not
   directly comparable.
-- The mean depth recommendation is given when mean depth is below the depth
-  target (it was a fixed 10x).
+- The mean depth recommendation is given when the depth component is below
+  0.7 and mean depth is below the depth target (it was a fixed 10x).
 - The ratios in `quality_score.benchmarks` are capped at 1.0. `gap_ratio` is
   1.0 when the gap percentage is at or below its target.
 - `QualityScorer` raises `ValueError` for unknown keys in the weight or
