@@ -11,9 +11,12 @@ import argparse
 import logging
 import os
 import sys
+import tempfile
 
 from baitUtils._version import __version__
-from baitUtils.cli_utils import (add_argument, add_logging_arguments, logging_kwargs, percent,
+from baitUtils.background import (add_background_arguments, check_background, offtarget_ids,
+                                  screen_background)
+from baitUtils.cli_utils import (InputError, add_argument, add_logging_arguments, logging_kwargs, percent,
                                  positive_int, non_negative_int)
 from baitUtils.logging_utils import ensure_logging
 from baitUtils.mapping_utils import (
@@ -52,6 +55,12 @@ class SequenceMappingProcessor:
         if args.mapper == 'pblat':
             validate_identity_parameters(args.min_identity, args.filter_identity)
         
+        # Background options are checked before any output is written
+        if args.background is not None:
+            check_background(args.background)
+        elif args.exclude_offtarget:
+            raise InputError("--exclude-offtarget needs --background")
+        
         # Create output directory
         create_output_directory(args.outdir)
         
@@ -63,6 +72,14 @@ class SequenceMappingProcessor:
         
         # Parse mapping results
         mapped_sequences = self._parse_mapping_results(args, mapping_output)
+        
+        # Background screen; with --exclude-offtarget its hits count as unmapped
+        if args.background is not None:
+            offtarget = self._screen_background(args)
+            if args.exclude_offtarget:
+                excluded = mapped_sequences & offtarget
+                logging.info(f"Excluding {len(excluded)} mapped baits with background hits")
+                mapped_sequences = mapped_sequences - excluded
         
         # Compute unmapped sequences
         unmapped_sequences = all_sequence_ids - mapped_sequences
@@ -130,6 +147,23 @@ class SequenceMappingProcessor:
             mapped_sequences = mapped_sequences - multi
         
         return mapped_sequences
+    
+    def _screen_background(self, args) -> set:
+        """Write the background tables and return the IDs of baits with hits."""
+        logging.info("Mapping sequences against the background genome...")
+        with tempfile.TemporaryDirectory(prefix="baitUtils_background_", dir=args.outdir) as temp_dir:
+            table = screen_background(
+                args.input, args.background, args.mapper, temp_dir, threads=args.threads,
+                min_identity=args.background_min_identity, min_length=args.background_min_length,
+                minimap2_preset=args.minimap2_preset)
+        
+        table_file = os.path.join(args.outdir, f"{args.outprefix}-background.tsv")
+        table.to_csv(table_file, sep="\t", index=False)
+        logging.info(f"Wrote per-bait background hits to {table_file}")
+        offtarget = set(offtarget_ids(table))
+        self.results_writer.write_sequence_ids(
+            offtarget, os.path.join(args.outdir, f"{args.outprefix}-offtarget-ids.txt"))
+        return offtarget
     
     def _log_mapping_results(self, mapped_sequences: set, unmapped_sequences: set) -> None:
         """Log mapping results statistics."""
@@ -244,6 +278,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                         help='Treat baits with more passing hits than this as unmapped '
                              '(off-target filter; default: no limit)')
     
+    # Background (off-target) screen
+    add_background_arguments(parser)
+    parser.add_argument('--exclude-offtarget', dest='exclude_offtarget', action='store_true',
+                        help='Treat baits with a background hit as unmapped in the mapped FASTA '
+                             'and ID lists (needs --background)')
+    
     # Output options
     parser.add_argument('--orient-to-reference', dest='orient_to_reference', action='store_true',
                         help='Write mapped baits in reference orientation: reverse-complement '
@@ -261,6 +301,8 @@ def main(args) -> None:
     processor = SequenceMappingProcessor()
     try:
         processor.process_command(args)
+    except InputError:
+        raise  # reported as one line by the dispatcher
     except Exception as e:
         logging.error(f"Sequence mapping failed: {e}")
         sys.exit(1)

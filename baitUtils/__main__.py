@@ -18,12 +18,14 @@ from baitUtils.coverage_evaluation import add_arguments as check_add_args, main 
 from baitUtils.gap_filling import add_arguments as fill_add_args, main as fill_main
 from baitUtils.evaluate import add_arguments as evaluate_add_args, main as evaluate_main
 from baitUtils.compare import add_arguments as compare_add_args, main as compare_main
+from baitUtils.tiling import add_arguments as tile_add_args, main as tile_main
 
 
 COMMANDS = (
     ("stats", "Calculate sequence statistics with filtering", stats_add_args, stats_main),
     ("plot", "Generate statistical plots from sequence data", plot_add_args, plot_main),
     ("map", "Map sequences against reference genomes", map_add_args, map_main),
+    ("tile", "Tile sequences into candidate baits", tile_add_args, tile_main),
     ("check", "Evaluate oligo coverage and report gaps", check_add_args, check_main),
     ("fill", "Select baits that close coverage gaps, by marginal gain", fill_add_args, fill_main),
     ("evaluate", "Comprehensive oligo set coverage evaluation", evaluate_add_args, evaluate_main),

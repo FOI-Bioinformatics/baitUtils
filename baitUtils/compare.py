@@ -113,6 +113,25 @@ def add_arguments(parser):
     
     # Coverage analysis parameters
     parser.add_argument(
+        '--targets',
+        type=Path,
+        default=None,
+        metavar='BED',
+        help='BED file of target regions (0-based, half-open). Coverage breadth, mean depth and gaps '
+             'over the target bases are reported in addition to the whole-reference statistics, '
+             'which are unchanged (default: none)'
+    )
+    parser.add_argument(
+        '--groups',
+        type=Path,
+        default=None,
+        metavar='TSV',
+        help='Tab-separated file of reference_id and group, for example one group per strain; '
+             '# lines are comments and unlisted references are "ungrouped". Pooled coverage '
+             'breadth (covered bases over total bases of the group) is reported per group '
+             '(default: none)'
+    )
+    parser.add_argument(
         '--min-coverage',
         type=positive_float,
         default=1.0,
@@ -228,6 +247,8 @@ def main(args):
         gap_extend=args.gap_extend,
         reference_analysis_window=args.reference_analysis_window,
         temp_dir=args.temp_dir,
+        targets=args.targets,
+        groups=args.groups,
     )
     
     # Add each oligo set for analysis

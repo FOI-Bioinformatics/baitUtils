@@ -45,6 +45,7 @@ ACCENT = CHROME["accent"]
 #: Metrics of the comparison matrix: column, label, higher-is-better, formatter
 MATRIX_METRICS = [
     ("Coverage_Breadth_%", "Coverage breadth (%)", True, "{:.1f}"),
+    ("Target_Breadth_%", "Target breadth (%)", True, "{:.1f}"),    # only with --targets
     ("Mean_Depth_x", "Mean depth (x)", True, "{:.2f}"),
     ("Mapping_Efficiency_%", "Mapping efficiency (%)", True, "{:.1f}"),
     ("Quality_Score", "Quality score (0-1)", True, "{:.2f}"),

@@ -10,7 +10,7 @@ coverage metrics including breadth, depth, uniformity, and distributions.
 
 import logging
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Iterable, Optional, Sequence
 import numpy as np
 import pandas as pd
 from datetime import datetime
@@ -18,11 +18,87 @@ from datetime import datetime
 
 from baitUtils.cli_utils import InputError
 from baitUtils.coverage_engine import (  # noqa: F401  (find_gap_intervals re-exported)
-    depth_arrays, find_gap_intervals, mappings_from_hits, read_reference,
+    breadth_by_identity, depth_arrays, find_gap_intervals, mappings_from_hits, n_masks, read_reference,
 )
 from baitUtils.mapping_utils import SequenceLoader, parse_alignments, build_hit_table
-from baitUtils.sequence_features import encode
 
+
+logger = logging.getLogger(__name__)
+
+UNGROUPED = "ungrouped"
+
+
+def read_groups(path: Path, reference_ids: Iterable[str]) -> Dict[str, str]:
+    """
+    Reference groups from a tab-separated file (reference_id, group), as a
+    group for every id in reference_ids; ids not listed are "ungrouped".
+
+    Empty lines and lines starting with '#' are skipped, and columns after
+    the second are not used. Rows naming ids not in reference_ids are
+    ignored with one warning. A line without a tab, an empty id or group, or
+    a reference listed with two different groups is an input error. A
+    leading byte order mark is skipped.
+    """
+    reference_ids = list(reference_ids)
+    known = set(reference_ids)
+    listed: Dict[str, str] = {}
+    ignored = 0
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            for lineno, line in enumerate(handle, start=1):
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                fields = line.rstrip("\r\n").split("\t")
+                if len(fields) < 2:
+                    raise InputError(f"{path} line {lineno}: expected reference_id<TAB>group, found no tab")
+                ref, group = fields[0].strip(), fields[1].strip()
+                if not ref or not group:
+                    raise InputError(f"{path} line {lineno}: empty reference id or group")
+                if ref not in known:
+                    ignored += 1
+                elif listed.setdefault(ref, group) != group:
+                    raise InputError(f"{path} line {lineno}: {ref} is already in group '{listed[ref]}'")
+    except OSError as e:
+        raise InputError(f"Cannot read groups file {path}: {e.strerror or e}") from None
+    except UnicodeDecodeError:
+        raise InputError(f"Cannot read groups file {path}: not a text file") from None
+    if ignored:
+        logger.warning(f"Groups file {path}: ignored {ignored} {'row' if ignored == 1 else 'rows'} "
+                       f"naming references not in the reference FASTA")
+    return {ref: listed.get(ref, UNGROUPED) for ref in reference_ids}
+
+
+def group_summary(per_reference: Dict[str, Dict], groups: Dict[str, str]) -> Dict[str, Dict[str, float]]:
+    """
+    Coverage per reference group, from the per-reference statistics.
+
+    coverage_breadth is pooled (covered bases over total bases of the group)
+    and coverage_breadth_non_n the same over bases that are not N;
+    min_breadth, median_breadth and max_breadth are over the breadths of the
+    group's references. Groups are in order of their first reference.
+    """
+    members: Dict[str, list] = {}
+    for ref_id, stats in per_reference.items():
+        members.setdefault(groups.get(ref_id, UNGROUPED), []).append(stats)
+    summary = {}
+    for group, refs in members.items():
+        total = sum(r['length'] for r in refs)
+        assessable = sum(r['length'] - r['n_bases'] for r in refs)
+        covered = sum(r['covered_bases'] for r in refs)
+        # per-reference statistics hold the non-N breadth, not the base count
+        covered_non_n = sum(round(r['coverage_breadth_non_n'] * (r['length'] - r['n_bases']) / 100.0)
+                            for r in refs)
+        breadths = [r['coverage_breadth'] for r in refs]
+        summary[group] = {
+            'n_references': len(refs),
+            'total_bases': total,
+            'coverage_breadth': covered / total * 100.0 if total else 0.0,
+            'coverage_breadth_non_n': covered_non_n / assessable * 100.0 if assessable else 0.0,
+            'min_breadth': float(min(breadths)),
+            'median_breadth': float(np.median(breadths)),
+            'max_breadth': float(max(breadths)),
+        }
+    return summary
 
 
 class CoverageAnalyzer:
@@ -40,6 +116,9 @@ class CoverageAnalyzer:
         strand: str = "both",
         max_hits: Optional[int] = None,
         reference_sequences: Optional[Dict[str, str]] = None,
+        identity_tiers: Optional[Sequence[float]] = None,
+        target_mask: Optional[Dict[str, np.ndarray]] = None,
+        groups: Optional[Dict[str, str]] = None,
     ):
         """
         Initialize the coverage analyzer.
@@ -57,6 +136,15 @@ class CoverageAnalyzer:
                 unmapped (off-target filter); None keeps every bait
             reference_sequences: Already parsed reference ({id: sequence});
                 reference_file is read only when this is None
+            identity_tiers: Minimum percent identities at which coverage is
+                also reported (coverage_by_identity); the other statistics
+                use min_identity only
+            target_mask: Target regions ({id: bool array}, True inside a
+                target, from coverage_engine.read_target_mask); coverage
+                over them is reported under stats['targets']. The other
+                statistics stay computed over whole references
+            groups: Group of each reference (from read_groups); the
+                per-group summary is reported under stats['groups']
         """
         self.psl_file = Path(psl_file)
         self.reference_file = Path(reference_file)
@@ -67,6 +155,9 @@ class CoverageAnalyzer:
         self.target_coverage = target_coverage
         self.min_identity = min_identity
         self.min_length = min_length
+        self.identity_tiers = list(identity_tiers or [])
+        self.target_mask = target_mask
+        self.groups = groups
         
         # Data storage
         self._given_sequences = reference_sequences
@@ -76,6 +167,7 @@ class CoverageAnalyzer:
         self.n_masks = {}
         self.hit_table = None
         self._kept_hits = []
+        self._tier_hits = []
         self.stats = {}
     
     def analyze(self) -> Dict[str, Any]:
@@ -110,7 +202,7 @@ class CoverageAnalyzer:
                     'sequence': sequence,
                     'length': len(sequence)
                 }
-                self.n_masks[ref_id] = encode(sequence) == 4
+            self.n_masks = n_masks(sequences)
             
             total_length = sum(ref['length'] for ref in self.reference_sequences.values())
             logging.info(f"Loaded {len(self.reference_sequences)} reference sequences "
@@ -126,12 +218,18 @@ class CoverageAnalyzer:
         """Parse the PSL file and keep hits passing the identity and length filters."""
         total = 0
         kept_hits = []
+        tier_hits = []
+        lowest_tier = min(self.identity_tiers, default=None)
         wanted_strand = {"plus": "+", "minus": "-"}.get(self.strand)
         for hit in parse_alignments(self.psl_file):
             total += 1
             if wanted_strand is not None and hit.strand != wanted_strand:
                 continue
-            if hit.aligned_length < self.min_length or hit.identity < self.min_identity:
+            if hit.aligned_length < self.min_length:
+                continue
+            if lowest_tier is not None and hit.identity >= lowest_tier:
+                tier_hits.append(hit)
+            if hit.identity < self.min_identity:
                 continue
             kept_hits.append(hit)
             self.mappings.append({
@@ -146,6 +244,7 @@ class CoverageAnalyzer:
                 'blocks': hit.target_blocks,
             })
         self._kept_hits = kept_hits
+        self._tier_hits = tier_hits
         self.hit_table = build_hit_table(kept_hits)
         logging.info(f"Parsed {len(self.mappings)} valid mappings from {total} total lines")
         
@@ -156,6 +255,7 @@ class CoverageAnalyzer:
             if multi:
                 self.mappings = [m for m in self.mappings if m['query_name'] not in multi]
                 self._kept_hits = [h for h in self._kept_hits if h.q_name not in multi]
+                self._tier_hits = [h for h in self._tier_hits if h.q_name not in multi]
                 logging.info(f"Excluded {len(multi)} baits with more than {self.max_hits} hits "
                              f"({len(self.mappings)} mappings remain)")
     
@@ -208,11 +308,25 @@ class CoverageAnalyzer:
         # Coverage breadth statistics
         self._calculate_breadth_statistics()
         
+        # Coverage over the target regions, if any
+        self._calculate_target_statistics()
+        
         # Coverage uniformity statistics
         self._calculate_uniformity_statistics()
         
         # Per-reference statistics
         self._calculate_per_reference_statistics()
+        
+        # Summary per reference group, if groups were given
+        self.stats['groups'] = (None if self.groups is None
+                                else group_summary(self.stats['per_reference'], self.groups))
+        
+        # Coverage at the requested identity tiers
+        self.stats['coverage_by_identity'] = breadth_by_identity(
+            self._tier_hits,
+            {ref_id: ref['length'] for ref_id, ref in self.reference_sequences.items()},
+            self.n_masks, self.identity_tiers, self.min_coverage,
+        ) if self.identity_tiers else []
         
         logging.info("Comprehensive statistics calculated")
     
@@ -298,6 +412,41 @@ class CoverageAnalyzer:
         self.stats['target_coverage_breadth'] = (
             (target_covered / total_bases * 100.0) if total_bases > 0 else 0.0
         )
+    
+    def _calculate_target_statistics(self) -> None:
+        """
+        Coverage over the bases inside the target regions: breadth over all
+        target bases and over target bases that are not N, mean depth, and
+        the uncovered stretches of target sequence that is not N (gaps of
+        any length, clipped at target ends). None without targets.
+        """
+        if self.target_mask is None:
+            self.stats['targets'] = None
+            return
+        target_bases = covered = assessable = covered_non_n = gap_count = gap_bases = 0
+        depth_sum = 0
+        for ref_id, cov_array in self.coverage_arrays.items():
+            target = self.target_mask.get(ref_id)
+            if target is None or not target.any():
+                continue
+            above = cov_array >= self.min_coverage
+            in_target_non_n = target & ~self.n_masks[ref_id]
+            target_bases += int(target.sum())
+            covered += int((above & target).sum())
+            assessable += int(in_target_non_n.sum())
+            covered_non_n += int((above & in_target_non_n).sum())
+            depth_sum += int(cov_array[target].sum(dtype=np.int64))
+            gaps = find_gap_intervals(cov_array, self.min_coverage, ~in_target_non_n)
+            gap_count += len(gaps)
+            gap_bases += sum(end - start for start, end in gaps)
+        self.stats['targets'] = {
+            'target_bases': target_bases,
+            'coverage_breadth': covered / target_bases * 100.0 if target_bases else 0.0,
+            'coverage_breadth_non_n': covered_non_n / assessable * 100.0 if assessable else 0.0,
+            'mean_depth': depth_sum / target_bases if target_bases else 0.0,
+            'gap_count': gap_count,
+            'gap_bases': gap_bases,
+        }
     
     def _calculate_uniformity_statistics(self) -> None:
         """Calculate coverage uniformity statistics."""

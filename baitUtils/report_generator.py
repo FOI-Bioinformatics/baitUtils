@@ -64,6 +64,7 @@ class InteractiveReportGenerator:
         mapper: str = "pblat",
         coverage_arrays: Optional[Dict[str, np.ndarray]] = None,
         metadata: Optional[Dict[str, Any]] = None,
+        background: Optional[Dict] = None,
     ):
         """
         Args:
@@ -77,6 +78,8 @@ class InteractiveReportGenerator:
             coverage_arrays: Per-reference depth arrays, for the coverage profile
             metadata: Inputs and tool versions shown in the header
                 (keys: oligos, reference, command, versions)
+            background: Background screen summary (see background.background_summary)
+                with the listed baits under 'top_baits'; None without --background
         """
         self.coverage_stats = coverage_stats or {}
         self.gap_analysis = gap_analysis or {}
@@ -87,6 +90,7 @@ class InteractiveReportGenerator:
         self.mapper = mapper
         self.coverage_arrays = coverage_arrays or {}
         self.metadata = metadata or {}
+        self.background = background
 
         self.report_title = "Coverage evaluation"
         self.generation_time = datetime.now().isoformat()
@@ -109,6 +113,10 @@ class InteractiveReportGenerator:
         self._create_header()
         self._create_executive_summary()
         self._create_coverage_overview()
+        self._create_identity_tier_section()
+        self._create_target_section()
+        self._create_group_section()
+        self._create_background_section()
         self._create_per_reference_section()
         self._create_gap_analysis_section()
         self._create_quality_assessment()
@@ -233,6 +241,77 @@ class InteractiveReportGenerator:
                                   "Share of reference bases with at least a given depth. The curve reaches the breadth at the "
                                   "minimum depth and falls to the share of bases at or above the target depth."))
         self._section("coverage", "Coverage", "".join(parts))
+
+    def _create_identity_tier_section(self) -> None:
+        tiers = self.coverage_stats.get('coverage_by_identity') or []
+        if not tiers:
+            return
+        rows = [[f"{r['min_identity']:g}", _num(r['baits']), _num(r['coverage_breadth'], "{:.1f}"),
+                 _num(r['coverage_breadth_non_n'], "{:.1f}"), _num(r['mean_depth'], "{:.2f}")]
+                for r in tiers]
+        table = self._table(
+            "Coverage counting only hits at or above each minimum identity; strand, length and hit-count "
+            "filters as in the rest of the report. Identity is that of the in-silico alignment and does not "
+            "measure capture efficiency. Tiers below the mapper's sensitivity are lower bounds.",
+            ["Minimum identity (%)", "Baits", "Breadth (%)", "Breadth, non-N (%)", "Mean depth"],
+            rows, numeric={0, 1, 2, 3, 4}, css="compact")
+        self._section("identity", "Coverage by minimum identity", table)
+
+    def _create_target_section(self) -> None:
+        t = self.coverage_stats.get('targets')
+        if not t:
+            return
+        rows = [[_num(t['target_bases']), _num(t['coverage_breadth'], "{:.1f}"),
+                 _num(t['coverage_breadth_non_n'], "{:.1f}"), _num(t['mean_depth'], "{:.2f}"),
+                 _num(t['gap_count']), _num(t['gap_bases'])]]
+        table = self._table(
+            "Coverage over the bases inside the target regions given with --targets, at the minimum depth "
+            f"of {self._params.get('min_coverage', 1)}x. Uncovered stretches are runs of target bases that "
+            "are not N, of any length, cut at target ends. Gap analysis, reference analysis and the quality "
+            "score in the rest of the report are computed over whole references.",
+            ["Target bases", "Breadth (%)", "Breadth, non-N (%)", "Mean depth", "Uncovered stretches",
+             "Uncovered bases"],
+            rows, numeric={0, 1, 2, 3, 4, 5}, css="compact")
+        self._section("targets", "Target regions", table)
+
+    def _create_group_section(self) -> None:
+        groups = self.coverage_stats.get('groups')
+        if not groups:
+            return
+        rows = [[_e(name), _num(r['n_references']), _num(r['total_bases']),
+                 _num(r['coverage_breadth'], "{:.1f}"), _num(r['coverage_breadth_non_n'], "{:.1f}"),
+                 _num(r['min_breadth'], "{:.1f}"), _num(r['median_breadth'], "{:.1f}"),
+                 _num(r['max_breadth'], "{:.1f}")]
+                for name, r in groups.items()]
+        table = self._table(
+            "Coverage per reference group given with --groups, at the minimum depth "
+            f"of {self._params.get('min_coverage', 1)}x. Pooled breadth is covered bases over total bases "
+            "of the group; minimum, median and maximum are over the breadths of its references.",
+            ["Group", "References", "Total bases", "Pooled breadth (%)", "Pooled breadth, non-N (%)",
+             "Min (%)", "Median (%)", "Max (%)"],
+            rows, numeric={1, 2, 3, 4, 5, 6, 7}, css="compact")
+        self._section("groups", "Coverage by reference group", table)
+
+    def _create_background_section(self) -> None:
+        bg = self.background
+        if not bg:
+            return
+        summary = (f'<p class="lead">{_num(bg["baits_with_hits"])} baits '
+                   f'({100 * bg["fraction_with_hits"]:.1f}%) have at least one hit in the background with '
+                   f'identity at least {bg["min_identity"]:g}% over at least {bg["min_length"]} bp '
+                   f'({_e(bg["mapper"])}).</p>'
+                   '<p class="note">A hit is an in-silico alignment and is not proof of off-target capture; '
+                   'a bait without a hit can still capture background DNA. Hit counts are those the mapper '
+                   'reports.</p>')
+        rows = [[_e(r['oligo_id']), _num(r['background_hits']), _num(r['background_best_identity'], "{:.2f}"),
+                 _e(r['background_best_target'])]
+                for r in bg.get('top_baits', [])]
+        if rows:
+            summary += self._table(
+                f"The {len(rows)} baits with the highest background identity; background.tsv lists all baits.",
+                ["Bait", "Background hits", "Best identity (%)", "Best target"], rows,
+                numeric={1, 2}, css="compact")
+        self._section("background", "Background hits", summary)
 
     def _create_per_reference_section(self) -> None:
         per_ref = self.coverage_stats.get('per_reference', {}) or {}

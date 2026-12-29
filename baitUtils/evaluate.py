@@ -20,9 +20,12 @@ import tempfile
 import shutil
 
 from baitUtils._version import __version__
-from baitUtils.cli_utils import add_logging_arguments, logging_kwargs, positive_float, positive_int, non_negative_int
+from baitUtils.background import (add_background_arguments, background_summary, check_background,
+                                  screen_background, top_background_baits)
+from baitUtils.cli_utils import add_logging_arguments, logging_kwargs, positive_float, positive_int, non_negative_int, percent
 from baitUtils.logging_utils import ensure_logging
-from baitUtils.coverage_stats import CoverageAnalyzer
+from baitUtils.coverage_engine import read_reference, read_target_mask
+from baitUtils.coverage_stats import CoverageAnalyzer, read_groups
 from baitUtils.coverage_viz import CoverageVisualizer
 from baitUtils.json_export import write_json, tool_versions, arguments_record
 from baitUtils.mapping_utils import run_mapper, check_mapper_available
@@ -80,6 +83,16 @@ def add_arguments(parser):
         help='Minimum BLAT percent identity for a hit to count; also passed to pblat (default: 90)'
     )
     parser.add_argument(
+        '--identity-tiers',
+        type=percent,
+        nargs='+',
+        default=None,
+        metavar='T',
+        help='Also report coverage at these minimum percent identities. The mapper is run at '
+             'the lowest of them and --min-identity; other statistics still use --min-identity. '
+             'Tiers below what the mapper reports are lower bounds (default: none)'
+    )
+    parser.add_argument(
         '--min-length',
         type=non_negative_int,
         default=100,
@@ -98,7 +111,29 @@ def add_arguments(parser):
         help='Number of threads for mapping (default: 1)'
     )
     
+    # Background (off-target) screen
+    add_background_arguments(parser)
+    
     # Coverage analysis parameters
+    parser.add_argument(
+        '--targets',
+        type=Path,
+        default=None,
+        metavar='BED',
+        help='BED file of target regions (0-based, half-open). Coverage breadth, mean depth and gaps '
+             'over the target bases are reported in addition to the whole-reference statistics, '
+             'which are unchanged (default: none)'
+    )
+    parser.add_argument(
+        '--groups',
+        type=Path,
+        default=None,
+        metavar='TSV',
+        help='Tab-separated file of reference_id and group, for example one group per strain; '
+             '# lines are comments and unlisted references are "ungrouped". Pooled coverage '
+             'breadth (covered bases over total bases of the group) is reported per group '
+             '(default: none)'
+    )
     parser.add_argument(
         '--min-coverage',
         type=positive_float,
@@ -203,6 +238,21 @@ def main(args):
     if args.minimap2_preset is None:
         args.minimap2_preset = 'sr'
     
+    # Target regions and groups are read before mapping, so that a malformed file stops the run early
+    reference_sequences = None
+    target_mask = None
+    groups = None
+    if args.targets or args.groups:
+        reference_sequences = read_reference(args.reference)
+    if args.targets:
+        target_mask = read_target_mask(args.targets,
+                                       {ref: len(seq) for ref, seq in reference_sequences.items()})
+    if args.groups:
+        groups = read_groups(args.groups, reference_sequences)
+    
+    if args.background is not None:
+        check_background(args.background)
+    
     # Create output directory
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -219,6 +269,15 @@ def main(args):
         logging.info("Step 1/9: Mapping oligos to reference sequences...")
         psl_file = perform_mapping(args, temp_path)
         
+        # Optional background screen, a result separate from the coverage analysis
+        background = None
+        background_table = None
+        if args.background is not None:
+            background_table = perform_background_screen(args, temp_path)
+            background_table.to_csv(output_dir / "background.tsv", sep="\t", index=False)
+            background = background_summary(background_table, args.background_min_identity,
+                                            args.background_min_length, args.mapper)
+        
         # Step 2: Analyze coverage statistics
         logging.info("Step 2/9: Analyzing coverage statistics...")
         analyzer = CoverageAnalyzer(
@@ -230,7 +289,11 @@ def main(args):
             min_length=args.min_length,
             oligos_file=args.input,
             strand=args.strand,
-            max_hits=args.max_hits
+            max_hits=args.max_hits,
+            identity_tiers=args.identity_tiers,
+            reference_sequences=reference_sequences,
+            target_mask=target_mask,
+            groups=groups
         )
         
         coverage_stats = analyzer.analyze()
@@ -327,6 +390,8 @@ def main(args):
                 offline_plots=args.offline_plots,
                 mapper=args.mapper,
                 coverage_arrays=analyzer.coverage_arrays,
+                background=None if background is None else
+                {**background, 'top_baits': top_background_baits(background_table)},
                 metadata={
                     'oligos': str(args.input),
                     'reference': str(args.reference),
@@ -340,13 +405,16 @@ def main(args):
         logging.info("Final step: Generating standard reports...")
         generate_reports(coverage_stats, gap_analysis, output_dir, args, benchmark_results,
                          quality_score=quality_score, reference_analysis=reference_analysis,
-                         benchmark_report=benchmark_report)
+                         benchmark_report=benchmark_report, background=background)
         
         # Copy intermediate files if requested
         if args.keep_intermediates:
             intermediates_dir = output_dir / "intermediates"
             intermediates_dir.mkdir(exist_ok=True)
             shutil.copy2(psl_file, intermediates_dir / psl_file.name)
+            if args.background is not None:
+                for alignments in temp_path.glob("background.*"):
+                    shutil.copy2(alignments, intermediates_dir / alignments.name)
             logging.info(f"Intermediate files saved to {intermediates_dir}")
     
     logging.info(f"Coverage evaluation complete! Results saved to {output_dir}")
@@ -386,9 +454,10 @@ def validate_inputs(args) -> None:
 
 def perform_mapping(args, temp_dir: Path) -> Path:
     """Map oligos with the chosen mapper; returns the PSL or PAF path."""
+    min_identity = min([args.min_identity, *(args.identity_tiers or [])])
     try:
         psl_file = Path(run_mapper(args.mapper, args.reference, args.input, str(temp_dir), "mapping",
-                                   threads=args.threads, min_identity=args.min_identity,
+                                   threads=args.threads, min_identity=min_identity,
                                    minimap2_preset=args.minimap2_preset))
     except RuntimeError as e:
         logging.error(str(e))
@@ -403,6 +472,19 @@ def perform_mapping(args, temp_dir: Path) -> Path:
     
     logging.info(f"Mapping completed. Results saved to {psl_file}")
     return psl_file
+
+
+def perform_background_screen(args, temp_dir: Path):
+    """Screen the baits against --background; returns the per-bait table."""
+    logging.info("Mapping oligos to the background genome...")
+    try:
+        return screen_background(args.input, args.background, args.mapper, temp_dir,
+                                 threads=args.threads, min_identity=args.background_min_identity,
+                                 min_length=args.background_min_length,
+                                 minimap2_preset=args.minimap2_preset)
+    except RuntimeError as e:
+        logging.error(str(e))
+        sys.exit(1)
 
 
 def reference_analysis_record(reference_analysis) -> Optional[Dict]:
@@ -420,10 +502,11 @@ def reference_analysis_record(reference_analysis) -> Optional[Dict]:
 
 def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path, args,
                      benchmark_results=None, quality_score=None, reference_analysis=None,
-                     benchmark_report: Optional[str] = None) -> None:
+                     benchmark_report: Optional[str] = None,
+                     background: Optional[Dict] = None) -> None:
     """Generate text reports and the machine-readable evaluation.json."""
     
-    write_json({
+    record = {
         'versions': tool_versions(),
         'arguments': arguments_record(args),
         'inputs': {'oligos': str(args.input), 'reference': str(args.reference)},
@@ -438,7 +521,9 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
         'benchmarks': benchmark_results,
         'reference_summary': (reference_analysis or {}).get('analysis_summary'),
         'reference_analysis': reference_analysis_record(reference_analysis),
-    }, output_dir / "evaluation.json")
+        'background': background,    # None without --background
+    }
+    write_json(record, output_dir / "evaluation.json")
     
     # Coverage statistics report
     stats_file = output_dir / "coverage_statistics.txt"
@@ -468,6 +553,42 @@ def generate_reports(coverage_stats: Dict, gap_analysis: Dict, output_dir: Path,
         for threshold, percent in depth_dist.items():
             f.write(f"Bases with >={threshold}x coverage: {percent:.1f}%\n")
         f.write("\n")
+        
+        tiers = coverage_stats.get('coverage_by_identity')
+        if tiers:
+            f.write("=== Coverage by minimum identity ===\n")
+            f.write("In-silico alignment identity; it does not measure capture efficiency.\n")
+            f.write("Tiers below the mapper's sensitivity are lower bounds.\n")
+            for row in tiers:
+                f.write(f">={row['min_identity']:g}% identity: {row['baits']:,} baits, "
+                        f"breadth {row['coverage_breadth']:.1f}%, "
+                        f"excluding N {row['coverage_breadth_non_n']:.1f}%, "
+                        f"mean depth {row['mean_depth']:.2f}x\n")
+            f.write("\n")
+        
+        targets = coverage_stats.get('targets')
+        if targets:
+            f.write("=== Target regions ===\n")
+            f.write("Over the bases inside the target BED; gap analysis, reference analysis and\n")
+            f.write("the quality score are computed over whole references.\n")
+            f.write(f"Target bases: {targets['target_bases']:,} bp\n")
+            f.write(f"Coverage breadth: {targets['coverage_breadth']:.1f}%\n")
+            f.write(f"Coverage breadth excluding N: {targets['coverage_breadth_non_n']:.1f}%\n")
+            f.write(f"Mean coverage depth: {targets['mean_depth']:.2f}x\n")
+            f.write(f"Uncovered stretches (any length, N excluded): {targets['gap_count']:,} "
+                    f"({targets['gap_bases']:,} bp)\n\n")
+        
+        groups = coverage_stats.get('groups')
+        if groups:
+            f.write("=== Coverage by reference group ===\n")
+            f.write("Pooled breadth is covered bases over total bases of the group.\n")
+            for name, row in groups.items():
+                f.write(f"{name}: {row['n_references']:,} references, {row['total_bases']:,} bp, "
+                        f"breadth {row['coverage_breadth']:.1f}%, "
+                        f"excluding N {row['coverage_breadth_non_n']:.1f}%, "
+                        f"per reference min {row['min_breadth']:.1f}% / "
+                        f"median {row['median_breadth']:.1f}% / max {row['max_breadth']:.1f}%\n")
+            f.write("\n")
     
     # Gap analysis report
     gap_file = output_dir / "gap_analysis.txt"

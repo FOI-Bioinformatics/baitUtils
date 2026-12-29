@@ -144,6 +144,7 @@ class ComparativeReportGenerator:
             self._generate_executive_summary(),
             self._generate_comparison_overview(comparison_matrix),
             self._generate_performance_ranking(ranking),
+            self._generate_group_table(),
             self._generate_coverage_profiles(),
             self._generate_statistical_analysis() if self.differential_analyzer else "",
             self._generate_gap_overlap_analysis(gap_analysis),
@@ -285,6 +286,19 @@ class ComparativeReportGenerator:
                             "mapping efficiency 20 %, share of the reference not in gaps 15 %.",
                             ["#", "Set", "Composite score", "Quality score", "Grade"], rows, numeric={0, 3})
         return self._section("ranking", "Ranking", table)
+
+    def _generate_group_table(self) -> str:
+        sets = self.analyzer.oligo_sets
+        if not sets or not sets[0].coverage_stats.get('groups'):
+            return ""
+        # groups depend on the reference and the groups file, so every set has the same ones
+        rows = [[_e(group)] + [f"{s.coverage_stats['groups'][group]['coverage_breadth']:.1f}" for s in sets]
+                for group in sets[0].coverage_stats['groups']]
+        table = self._table("Pooled coverage breadth (%) per reference group and set: covered bases over "
+                            "total bases of the group.",
+                            ["Group"] + [self._set_label(s.name) for s in sets], rows,
+                            numeric=set(range(1, len(sets) + 1)))
+        return self._section("groups", "Coverage by reference group", table)
 
     def _generate_coverage_profiles(self) -> str:
         fig = self.visualizer.coverage_profiles_figure(self.analyzer.oligo_sets)

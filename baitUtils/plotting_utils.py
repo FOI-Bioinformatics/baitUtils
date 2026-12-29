@@ -407,6 +407,9 @@ def validate_columns(df: pd.DataFrame, columns: Optional[List[str]],
         validated_cols = df.select_dtypes(include='number').columns.tolist()
         if 'kept' in validated_cols:
             validated_cols.remove('kept')
+        # duplicate_of holds bait IDs; with numeric IDs pandas reads it as numbers
+        if 'duplicate_of' in validated_cols:
+            validated_cols.remove('duplicate_of')
 
     # Columns without a single value (hairpin_dg and self_dimer_dg when
     # ViennaRNA was not installed) cannot be plotted and would empty PCA.

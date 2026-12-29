@@ -4,13 +4,17 @@
 coverage_evaluation.py
 
 The check command: depth of an oligo set from its alignments with the numpy
-coverage engine, and the uncovered regions.
+coverage engine, and the uncovered regions. N bases are not counted as
+uncovered; with --targets only bases inside the target regions are assessed.
 """
 
 import argparse
 import logging
 import sys
 from pathlib import Path
+from typing import Dict
+
+import numpy as np
 
 from baitUtils._version import __version__
 from baitUtils.cli_utils import (InputError, add_argument, add_logging_arguments, logging_kwargs, percent,
@@ -25,7 +29,33 @@ from baitUtils.coverage_analysis import (
     warn_deprecated_options,
     write_coverage_outputs,
 )
-from baitUtils.coverage_engine import depth_arrays, read_reference, uncovered_regions
+from baitUtils.coverage_engine import (depth_arrays, n_masks, read_reference, read_target_mask,
+                                       uncovered_regions)
+
+
+def assessed_mask(args, reference: Dict[str, str]) -> Dict[str, np.ndarray]:
+    """
+    Positions check and fill assess, per reference: bases that are not N
+    and, with --targets, lie in a target region. Logs the N and target base
+    counts.
+    """
+    lengths = {ref: len(seq) for ref, seq in reference.items()}
+    mask = {ref: ~n for ref, n in n_masks(reference).items()}
+    n_bases = sum(len(m) - int(m.sum()) for m in mask.values())
+    logging.info(f"Total bases: {sum(lengths.values()):,}")
+    logging.info(f"N and other ambiguity bases (not counted as uncovered): {n_bases:,}")
+    if args.targets:
+        targets = read_target_mask(args.targets, lengths)
+        logging.info(f"Target bases: {sum(int(t.sum()) for t in targets.values()):,}")
+        mask = {ref: m & targets[ref] for ref, m in mask.items()}
+    return mask
+
+
+def uncovered_summary(uncovered: int, mask: Dict[str, np.ndarray]) -> str:
+    """'<n> (<pct>% of <m> assessed bases)' for the log."""
+    assessed = sum(int(m.sum()) for m in mask.values())
+    pct = f"{uncovered / assessed * 100:.1f}%" if assessed else "n/a"
+    return f"{uncovered:,} ({pct} of {assessed:,} assessed bases)"
 
 
 def run_check(args) -> None:
@@ -36,6 +66,7 @@ def run_check(args) -> None:
     reference = read_reference(args.reference)
     lengths = {ref: len(seq) for ref, seq in reference.items()}
     logging.info(f"Loaded {len(reference)} reference sequences")
+    mask = assessed_mask(args, reference)
 
     hits = load_filtered_hits(args)
 
@@ -52,13 +83,8 @@ def run_check(args) -> None:
 
     mappings = build_mappings(hits, lengths, args.reference)
     depth = depth_arrays((m for maps in mappings.values() for m in maps), lengths)
-    regions, total_uncovered = uncovered_regions(depth, args.min_coverage)
-
-    total_bases = sum(lengths.values())
-    if total_bases > 0:
-        logging.info(f"Total bases: {total_bases:,}")
-        logging.info(f"Bases under min coverage: {total_uncovered:,} "
-                     f"({total_uncovered / total_bases * 100:.1f}%)")
+    regions, total_uncovered = uncovered_regions(depth, args.min_coverage, mask)
+    logging.info(f"Bases under min coverage: {uncovered_summary(total_uncovered, mask)}")
 
     write_coverage_outputs(args, depth, regions, reference)
 
@@ -73,6 +99,10 @@ def add_coverage_arguments(parser: argparse.ArgumentParser, min_coverage_help: s
     parser.add_argument("--reference", type=Path, required=True,
                         help="Reference FASTA; used for reference sizes, sequence-based scoring "
                              "and export of uncovered regions")
+    parser.add_argument("--targets", type=Path, metavar="BED",
+                        help="BED file of target regions (0-based, half-open); only bases inside "
+                             "them are assessed and reported as uncovered. N bases are never "
+                             "counted as uncovered (default: whole references)")
     
     # Coverage and filtering parameters
     add_argument(parser, "--min-coverage", dest="min_coverage", type=positive_float, default=1.0,
