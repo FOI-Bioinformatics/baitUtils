@@ -20,8 +20,9 @@
   block sign-flip permutation test on the paired window differences, with a
   block bootstrap interval of the mean difference. The interval is reported
   with 10 blocks or more only, since it is too narrow with few blocks; at the
-  default this needs more than 90 kb of reference. Below that `ci_low` and
-  `ci_high` are null. The window-level Wilcoxon,
+  default this needs more than 90 kb for a single sequence. Below that
+  `ci_low` and `ci_high` are null (0 for identical sets). The window-level
+  Wilcoxon,
   Kolmogorov-Smirnov and Levene tests are removed, since neighbouring windows
   are not independent observations. The Kolmogorov-Smirnov D and the variance
   ratio are kept as descriptive values without p-values.

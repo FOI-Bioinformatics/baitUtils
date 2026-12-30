@@ -533,8 +533,9 @@ boundaries. With one block (10 windows or fewer at the default, for a single
 sequence 10 kb or less) the test is not applicable, and with fewer than 6
 blocks p cannot reach 0.05; the report shows the smallest attainable p. With
 fewer than 10 blocks the interval is not reported (`ci_low` and `ci_high` are
-null), since the block bootstrap interval is too narrow with few blocks; at
-the default this needs more than 90 kb of reference. For references below
+null; for identical sets they are 0), since the block bootstrap interval is
+too narrow with few blocks; at the default this needs more than 90 kb for a
+single sequence. For references below
 about 50 kb, consider a smaller `--block-windows`; shorter blocks make the
 independence assumption weaker. In `comparison.json` the result is
 `statistics.window_depth`.
