@@ -29,6 +29,7 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 from baitUtils import design
+from baitUtils.coverage_engine import depth_at_least
 from baitUtils.design import CHROME, SEQUENTIAL, style_axes, empty_panel
 from baitUtils.quality_scorer import QualityScorer
 
@@ -235,7 +236,7 @@ class CoverageVisualizer:
             if values.size:
                 upper = int(max(np.percentile(values, 99.5), self._target_coverage, 1))
                 depths = np.arange(0, upper + 2)
-                fraction = [100.0 * np.mean(values >= d) for d in depths]
+                fraction = depth_at_least(self.coverage_arrays.values(), upper + 1)
                 ax.step(depths, fraction, where="post", color=ACCENT, linewidth=2)
                 ax.fill_between(depths, fraction, step="post", color=ACCENT, alpha=0.1, linewidth=0)
                 ax.set_xlim(0, upper + 1)
@@ -244,7 +245,7 @@ class CoverageVisualizer:
             if not dist:
                 empty_panel(ax, "No depth distribution")
                 return
-            thresholds = sorted(dist)
+            thresholds = sorted(dist, key=float)    # keys are strings after a JSON reload
             ax.plot(thresholds, [dist[t] for t in thresholds], color=ACCENT, marker="o", markersize=5)
         ax.axvline(self._min_coverage, color=CHROME["ink_muted"], linewidth=0.8, linestyle=(0, (3, 3)))
         ax.text(self._min_coverage, 101, f" min {self._min_coverage:g}x", fontsize=8, color=CHROME["ink_muted"], va="bottom")
@@ -268,13 +269,19 @@ class CoverageVisualizer:
         if self.coverage_arrays:
             values = np.concatenate([np.asarray(a) for a in self.coverage_arrays.values()])
             upper = int(max(np.percentile(values, 99.5), 1)) + 1
-            bins = np.arange(0, upper + 1) - 0.5
-            counts, edges = np.histogram(values, bins=bins)
-            centres = (edges[:-1] + edges[1:]) / 2
-            ax1.bar(centres, counts / max(values.size, 1) * 100, width=0.8, color=ACCENT)
+            # One bar per depth below `upper`, and one for everything from `upper` on.
+            counts = np.bincount(np.minimum(values, upper).astype(np.int64), minlength=upper + 1)
+            shown = upper + 1 if counts[upper] else upper
+            ax1.bar(np.arange(shown), counts[:shown] / max(values.size, 1) * 100, width=0.8, color=ACCENT)
             ax1.set_xlabel("Depth (aligned baits per base)")
             ax1.set_ylabel("Bases (%)")
-            ax1.xaxis.set_major_locator(MaxNLocator(integer=True))
+            ticks = MaxNLocator(nbins=8, integer=True).tick_values(0, upper - 1)
+            if shown > upper:
+                ticks = [t for t in ticks if 0 <= t <= upper - max(1.0, 0.1 * upper)]
+                ax1.set_xticks(ticks + [upper])
+                ax1.set_xticklabels([f"{t:g}" for t in ticks] + [f">= {upper}"])
+            else:
+                ax1.set_xticks([t for t in ticks if 0 <= t < upper])
         elif hist.get('counts'):
             counts = np.asarray(hist['counts'], dtype=float)
             edges = np.asarray(hist['bin_edges'], dtype=float)
@@ -288,6 +295,7 @@ class CoverageVisualizer:
 
         per_ref = self._per_reference
         refs = design.select_references(per_ref, MAX_BAR_REFERENCES)
+        shown_note = f" ({len(refs)} longest of {len(per_ref)})" if len(per_ref) > len(refs) else ""
         if refs and self.coverage_arrays:
             rows = []
             for ref in refs:
@@ -302,18 +310,18 @@ class CoverageVisualizer:
                 ax2.set_yticks(y)
                 ax2.set_yticklabels([design.truncate(r[0], 22) for r in rows])
                 ax2.set_xlabel("Depth: median (dot) and 10th to 90th percentile (bar)")
-                ax2.set_title("Depth per reference")
+                ax2.set_title("Depth per reference" + shown_note)
                 ax2.xaxis.set_major_locator(MaxNLocator(integer=True))
                 style_axes(ax2, grid="x")
                 ax2.spines["left"].set_visible(False)
         elif refs:
-            depths = [per_ref[r].get('mean_depth', 0) for r in refs]
+            depths = [per_ref[r].get('mean_depth') or 0 for r in refs]
             y = np.arange(len(refs))[::-1]
             ax2.barh(y, depths, height=0.6, color=ACCENT)
             ax2.set_yticks(y)
             ax2.set_yticklabels([design.truncate(r, 22) for r in refs])
             ax2.set_xlabel("Mean depth")
-            ax2.set_title("Mean depth per reference")
+            ax2.set_title("Mean depth per reference" + shown_note)
             style_axes(ax2, grid="x")
             ax2.spines["left"].set_visible(False)
         else:
@@ -380,7 +388,7 @@ class CoverageVisualizer:
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5), gridspec_kw={'width_ratios': [1.2, 1]})
 
         refs = design.select_references(per_ref, MAX_BAR_REFERENCES)
-        breadth = [per_ref[r].get('coverage_breadth', 0) for r in refs]
+        breadth = np.array([per_ref[r].get('coverage_breadth', 0) for r in refs], dtype=float)  # None -> NaN
         y = np.arange(len(refs))[::-1]
         ax1.barh(y, breadth, height=0.6, color=ACCENT)
         overall = self.coverage_stats.get('coverage_breadth')
@@ -403,6 +411,7 @@ class CoverageVisualizer:
         lengths = np.array([s.get('length', 0) for s in per_ref.values()], dtype=float)
         breadths = np.array([s.get('coverage_breadth', 0) for s in per_ref.values()], dtype=float)
         depths = np.array([s.get('mean_depth', 0) for s in per_ref.values()], dtype=float)
+        depths = np.nan_to_num(depths)
         sizes = 20 + 60 * (depths / depths.max() if depths.max() > 0 else 0)
         ax2.scatter(lengths, breadths, s=sizes, color=ACCENT, alpha=0.75, edgecolors=CHROME["surface"], linewidths=1)
         if len(per_ref) <= 12:
@@ -473,20 +482,22 @@ class CoverageVisualizer:
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.2), gridspec_kw={'width_ratios': [2.2, 1]})
         weights = QualityScorer.DEFAULT_WEIGHTS
         names = list(scores)
-        values = [scores[n] for n in names]
+        values = np.array([scores[n] for n in names], dtype=float)    # None -> NaN
         y = np.arange(len(names))[::-1]
         ax1.barh(y, values, height=0.58, color=ACCENT)
         ax1.set_yticks(y)
         ax1.set_yticklabels([f"{n.replace('_', ' ').capitalize()}  ({weights.get(n, 0):.0%})" for n in names])
         for yi, value in zip(y, values):
-            ax1.text(value + 0.015, yi, f"{value:.2f}", va="center", fontsize=8.5, color=CHROME["ink_secondary"])
+            label = f"{value:.2f}" if np.isfinite(value) else "n/a"
+            ax1.text(np.nan_to_num(value) + 0.015, yi, label, va="center", fontsize=8.5, color=CHROME["ink_secondary"])
         ax1.set_xlim(0, 1.12)
         ax1.set_xlabel("Component score (0-1); the weight of each component in brackets")
         ax1.set_title("Quality score components")
         style_axes(ax1, grid="x")
         ax1.spines["left"].set_visible(False)
 
-        overall = float(self.quality_scores.get('overall_score', 0.0))
+        score = self.quality_scores.get('overall_score', 0.0)
+        overall = 0.0 if score is None else float(score)
         category = str(self.quality_scores.get('category', ''))
         ax2.barh([0], [overall], height=0.5, color=design.category_color(category))
         thresholds = QualityScorer.DEFAULT_THRESHOLDS
@@ -494,7 +505,7 @@ class CoverageVisualizer:
             t = thresholds[name]
             ax2.axvline(t, color=CHROME["ink_muted"], linewidth=0.8, linestyle=(0, (3, 3)))
             ax2.text(t, 0.42, name.capitalize(), fontsize=8, color=CHROME["ink_muted"], ha="center", va="bottom")
-        ax2.text(min(overall + 0.02, 0.9), 0, f"{overall:.2f} {category}", va="center", fontsize=9.5,
+        ax2.text(min(overall + 0.02, 0.9), 0, f"{'n/a' if score is None else f'{overall:.2f}'} {category}", va="center", fontsize=9.5,
                  color=CHROME["ink"], fontweight="semibold")
         ax2.set_xlim(0, 1)
         ax2.set_ylim(-0.6, 0.7)

@@ -27,7 +27,8 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from baitUtils import design
-from baitUtils.design import CHROME, PLOTLY_CONFIG
+from baitUtils.coverage_engine import depth_at_least
+from baitUtils.design import CHROME, PLOTLY_CONFIG, escape_plotly
 from baitUtils.quality_scorer import QualityScorer
 
 ACCENT = CHROME["accent"]
@@ -67,6 +68,7 @@ class InteractivePlotter:
         reference_analysis: Dict[str, Any],
         output_dir: Path,
         coverage_arrays: Optional[Dict[str, np.ndarray]] = None,
+        offline_plots: bool = False,
     ):
         """
         Args:
@@ -76,12 +78,14 @@ class InteractivePlotter:
             reference_analysis: Output of ReferenceAnalyzer.analyze
             output_dir: Directory that receives the interactive_plots/ folder
             coverage_arrays: Per-reference depth arrays for the profile
+            offline_plots: Embed plotly.js in the written pages instead of loading it from a CDN
         """
         self.coverage_stats = coverage_stats or {}
         self.gap_analysis = gap_analysis or {}
         self.quality_scores = quality_scores or {}
         self.reference_analysis = reference_analysis or {}
         self.coverage_arrays = coverage_arrays or {}
+        self.offline_plots = offline_plots
         self.output_dir = Path(output_dir)
         self.plots_dir = self.output_dir / "interactive_plots"
         self.plots_dir.mkdir(parents=True, exist_ok=True)
@@ -98,7 +102,7 @@ class InteractivePlotter:
 
     def _write(self, fig, name: str) -> str:
         path = self.plots_dir / name
-        fig.write_html(str(path), config=self.default_config, include_plotlyjs="cdn")
+        fig.write_html(str(path), config=self.default_config, include_plotlyjs=True if self.offline_plots else "cdn")
         logging.info(f"Interactive figure saved: {path}")
         return str(path)
 
@@ -120,7 +124,9 @@ class InteractivePlotter:
         titles = []
         for ref in refs:
             s = per_ref.get(ref, {})
-            titles.append(f"{design.truncate(ref, 40)} - breadth {s.get('coverage_breadth', 0):.1f}%, "
+            breadth = s.get('coverage_breadth', 0)
+            breadth = "n/a" if breadth is None else f"{breadth:.1f}%"
+            titles.append(f"{escape_plotly(design.truncate(ref, 40))} - breadth {breadth}, "
                           f"mean depth {design.fmt_depth(s.get('mean_depth', 0))}, {len(gaps.get(ref, []))} gap(s)")
         fig = make_subplots(rows=n, cols=1, subplot_titles=titles, vertical_spacing=min(0.12, 0.6 / max(n, 1)))
         # Gap rectangles and threshold lines are collected and set in one layout
@@ -132,7 +138,7 @@ class InteractivePlotter:
             x, y = design.bin_coverage(array, 1200)
             fig.add_trace(go.Scatter(
                 x=x, y=y, mode="lines", line=dict(color=ACCENT, width=1.5), fill="tozeroy",
-                fillcolor=design.rgba(ACCENT, 0.12), name=ref, showlegend=False,
+                fillcolor=design.rgba(ACCENT, 0.12), name=escape_plotly(ref), showlegend=False,
                 hovertemplate="position %{x:,.0f}<br>depth %{y:.2f}<extra></extra>"), row=i, col=1)
             xref, yref = _axis_refs(fig, i, 1)
             shapes.extend(dict(type="rect", xref=xref, yref=f"{yref} domain", x0=gap['start'], x1=gap['end'],
@@ -173,14 +179,14 @@ class InteractivePlotter:
             values = np.concatenate([np.asarray(a) for a in self.coverage_arrays.values()])
             upper = int(max(np.percentile(values, 99.5), self._target_coverage, 1))
             depths = np.arange(0, upper + 2)
-            fraction = [100.0 * float(np.mean(values >= d)) for d in depths]
+            fraction = depth_at_least(self.coverage_arrays.values(), upper + 1)
             fig.add_trace(go.Scatter(x=depths, y=fraction, mode="lines", line=dict(color=ACCENT, width=2, shape="hv"),
                                      fill="tozeroy", fillcolor=design.rgba(ACCENT, 0.1), name="Bases",
                                      hovertemplate="depth \u2265 %{x}: %{y:.1f}% of bases<extra></extra>"))
         else:
             dist = self.coverage_stats.get('depth_distribution', {}) or {}
             if dist:
-                thresholds = sorted(dist)
+                thresholds = sorted(dist, key=float)    # keys are strings after a JSON reload
                 fig.add_trace(go.Scatter(x=thresholds, y=[dist[t] for t in thresholds], mode="lines+markers",
                                          line=dict(color=ACCENT, width=2), marker=dict(size=8), name="Bases",
                                          hovertemplate="depth \u2265 %{x}: %{y:.1f}% of bases<extra></extra>"))
@@ -216,15 +222,15 @@ class InteractivePlotter:
                 fig.add_trace(go.Scatter(
                     x=[g['start'] for g in sel], y=[g['length'] for g in sel], mode="markers",
                     marker=dict(size=9, color=design.series_color(i), line=dict(color=CHROME["surface"], width=1.5)),
-                    name=design.truncate(ref, 24), legendgroup=ref,
-                    text=[f"{ref}:{g['start']:,}-{g['end']:,}" for g in sel],
+                    name=escape_plotly(design.truncate(ref, 24)), legendgroup=escape_plotly(ref),
+                    text=[f"{escape_plotly(ref)}:{g['start']:,}-{g['end']:,}" for g in sel],
                     hovertemplate="%{text}<br>%{y:,} bp<extra></extra>"), row=1, col=1)
             if len(refs) > len(shown):
                 rest = [g for g in gaps if g.get('chromosome') not in shown]
                 fig.add_trace(go.Scatter(
                     x=[g['start'] for g in rest], y=[g['length'] for g in rest], mode="markers",
                     marker=dict(size=8, color=CHROME["emphasis_gray"]), name=f"{len(refs) - len(shown)} other references",
-                    text=[f"{g['chromosome']}:{g['start']:,}-{g['end']:,}" for g in rest],
+                    text=[f"{escape_plotly(g['chromosome'])}:{g['start']:,}-{g['end']:,}" for g in rest],
                     hovertemplate="%{text}<br>%{y:,} bp<extra></extra>"), row=1, col=1)
             lengths = [g['length'] for g in gaps]
             log_range = [math.log10(min(lengths)) - 0.6, math.log10(max(lengths)) + 0.6]
@@ -234,19 +240,27 @@ class InteractivePlotter:
             fig.update_yaxes(title_text="Gap length (bp)", type="log", dtick=1, range=log_range, row=1, col=1)
 
             largest = sorted(gaps, key=lambda g: g['length'], reverse=True)[:15][::-1]
+            # Categories hold the full name: equal truncated labels would be merged into one bar.
+            categories = [f"{escape_plotly(g['chromosome'])}:{g['start']:,}-{g['end']:,}" for g in largest]
+            ticks = [f"{escape_plotly(design.truncate(g['chromosome'], 18))}:{g['start']:,}-{g['end']:,}"
+                     for g in largest]
             fig.add_trace(go.Bar(
-                y=[f"{design.truncate(g['chromosome'], 18)}:{g['start']:,}-{g['end']:,}" for g in largest],
+                y=categories,
                 x=[g['length'] for g in largest], orientation="h", marker_color=GAP, opacity=0.85,
                 showlegend=False, hovertemplate="%{y}<br>%{x:,} bp<extra></extra>"), row=1, col=2)
             fig.update_xaxes(title_text="Gap length (bp)", row=1, col=2)
-            fig.update_yaxes(tickfont=dict(size=10), row=1, col=2)
+            fig.update_yaxes(tickfont=dict(size=10), tickmode="array", tickvals=categories, ticktext=ticks,
+                             row=1, col=2)
+            # The histogram would otherwise set the bar gap of the whole figure to 0.
+            fig.update_layout(bargap=0.2)
 
             if features:
                 fig.add_trace(go.Scatter(
                     x=[f.get('gc_content', 0) for f in features], y=[f.get('length', 0) for f in features],
                     mode="markers", marker=dict(size=9, color=ACCENT, line=dict(color=CHROME["surface"], width=1.5)),
                     showlegend=False,
-                    text=[f"{f.get('chromosome')}:{f.get('start'):,}-{f.get('end'):,}" for f in features],
+                    text=[f"{escape_plotly(f.get('chromosome'))}:{f.get('start'):,}-{f.get('end'):,}"
+                          for f in features],
                     hovertemplate="%{text}<br>GC %{x:.1f}%<br>%{y:,} bp<extra></extra>"), row=2, col=1)
                 fig.update_xaxes(title_text="GC content of the gap (%)", range=[0, 100], row=2, col=1)
                 fig.update_yaxes(title_text="Gap length (bp)", type="log", dtick=1, range=log_range, row=2, col=1)
@@ -314,13 +328,15 @@ class InteractivePlotter:
         else:
             _note(fig, "No observed metrics", 1, 2)
 
-        overall = float(self.quality_scores.get('overall_score', 0.0))
+        score = self.quality_scores.get('overall_score', 0.0)
+        overall = 0.0 if score is None else float(score)
+        shown = "n/a" if score is None else f"{overall:.2f}"
         category = str(self.quality_scores.get('category', ''))
         fill = design.category_color(category)
         fig.add_trace(go.Bar(x=[0], y=[overall], width=0.5, marker_color=fill,
-                             text=[f"{overall:.2f}"], textposition="inside", insidetextanchor="end",
+                             text=[shown], textposition="inside", insidetextanchor="end",
                              textfont=dict(color=design.label_in_fill(fill), size=13),
-                             showlegend=False, hovertemplate=f"{overall:.3f} {category}<extra></extra>"), row=1, col=3)
+                             showlegend=False, hovertemplate=f"{shown} {category}<extra></extra>"), row=1, col=3)
         for name, threshold in QualityScorer.DEFAULT_THRESHOLDS.items():
             if threshold > 0:
                 fig.add_shape(type="line", x0=-0.45, x1=0.95, y0=threshold, y1=threshold,
@@ -352,13 +368,13 @@ class InteractivePlotter:
         refs = [r for r in features if r in per_ref] or list(features)
         if refs:
             breadth = [per_ref.get(r, {}).get('coverage_breadth', np.nan) for r in refs]
-            lengths = np.array([features[r].get('length', 0) for r in refs], dtype=float)
+            lengths = np.array([features[r].get('length') or 0 for r in refs], dtype=float)
             size = 8 + 10 * (lengths / lengths.max() if lengths.max() > 0 else 0)
             for col, key, label in ((1, 'gc_content', 'GC content (%)'), (2, 'repeat_content', 'Repeat content (%)')):
                 fig.add_trace(go.Scatter(
                     x=[features[r].get(key, np.nan) for r in refs], y=breadth, mode="markers",
                     marker=dict(size=size, color=ACCENT, line=dict(color=CHROME["surface"], width=1.5)),
-                    text=refs, showlegend=False,
+                    text=[escape_plotly(r) for r in refs], showlegend=False,
                     hovertemplate="%{text}<br>" + label + " %{x:.1f}<br>breadth %{y:.1f}%<extra></extra>"), row=1, col=col)
                 fig.update_xaxes(title_text=label, row=1, col=col)
                 fig.update_yaxes(title_text="Coverage breadth (%)", range=[-3, 105], row=1, col=col)
@@ -383,7 +399,7 @@ class InteractivePlotter:
             fig.add_trace(go.Scatter(
                 x=[w['start'] for _, w in rows], y=[w['breadth'] for _, w in rows], mode="markers",
                 marker=dict(size=9, color=GAP, line=dict(color=CHROME["surface"], width=1.5)), showlegend=False,
-                text=[f"{ref}:{w['start']:,}-{w['end']:,}<br>{', '.join(w.get('reasons', []))}" for ref, w in rows],
+                text=[f"{escape_plotly(ref)}:{w['start']:,}-{w['end']:,}<br>{', '.join(w.get('reasons', []))}" for ref, w in rows],
                 hovertemplate="%{text}<br>breadth %{y:.1f}%<extra></extra>"), row=2, col=2)
             fig.update_xaxes(title_text="Window start (bp)", row=2, col=2)
             fig.update_yaxes(title_text="Window breadth (%)", row=2, col=2)

@@ -203,25 +203,27 @@ class InteractiveReportGenerator:
     def _create_executive_summary(self) -> None:
         cs, ga = self.coverage_stats, self.gap_analysis
         breadth = cs.get('coverage_breadth', 0.0)
-        quality_score = float(self.quality_scores.get('overall_score', 0) or 0)
+        target = self._params.get('target_coverage', 'n/a')
+        score = self.quality_scores.get('overall_score', 0)
+        quality_score = float(score or 0)
         category = self.quality_scores.get('category') or self._category_for(quality_score)
         tiles = [
-            ("Coverage breadth", f"{breadth:.1f}<small>%</small>",
-             f"{cs.get('coverage_breadth_non_n', breadth):.1f}% of non-N bases" if 'coverage_breadth_non_n' in cs else
+            ("Coverage breadth", f"{_num(breadth, '{:.1f}')}<small>%</small>",
+             f"{_num(cs.get('coverage_breadth_non_n', breadth), '{:.1f}')}% of non-N bases" if 'coverage_breadth_non_n' in cs else
              f"{_num(cs.get('covered_bases'))} of {_num(cs.get('total_bases') or cs.get('reference_length'))} bp"),
-            ("Mean depth", f"{cs.get('mean_depth', 0):.1f}<small>x</small>",
-             f"median {cs.get('median_depth', 0):.1f}x, target {self._params.get('target_coverage', 'n/a')}x"),
+            ("Mean depth", f"{_num(cs.get('mean_depth', 0), '{:.1f}')}<small>x</small>",
+             f"median {_num(cs.get('median_depth', 0), '{:.1f}')}x, target {target}x"),
             ("Mapped baits", f"{_num(cs.get('mapped_oligos', 0))}<small> of {_num(cs.get('total_oligos', 0))}</small>",
-             f"{cs.get('mapping_efficiency', 0):.1f}% mapping efficiency"),
+             f"{_num(cs.get('mapping_efficiency', 0), '{:.1f}')}% mapping efficiency"),
             ("Gaps", f"{_num(ga.get('total_gaps', 0))}",
-             f"{design.fmt_bp(ga.get('total_gap_length', 0))} uncovered, largest {design.fmt_bp(ga.get('max_gap_size', 0))}"
+             f"{design.fmt_bp(ga.get('total_gap_length', 0))} in gaps, largest {design.fmt_bp(ga.get('max_gap_size', 0))}"
              if ga.get('total_gaps') else "none at or above the minimum gap size"),
         ]
         tiles_html = "".join(
             f'<div class="kpi"><div class="label">{label}</div><div class="value">{value}</div><div class="sub">{sub}</div></div>'
             for label, value, sub in tiles)
         tiles_html += (f'<div class="kpi"><div class="label">Overall quality</div>'
-                       f'<div class="value">{quality_score:.2f}<small> / 1</small></div>'
+                       f'<div class="value">{_num(score, "{:.2f}")}<small> / 1</small></div>'
                        f'<div class="sub">{status_badge(category)}</div></div>')
         self._section("summary", "Summary", f'<div class="kpis">{tiles_html}</div>')
 
@@ -350,7 +352,7 @@ class InteractiveReportGenerator:
         if total:
             parts.append(f'<p class="lead">{_num(total)} gap{"s" if total != 1 else ""} of at least the minimum gap size, '
                          f'{design.fmt_bp(ga.get("total_gap_length", 0))} in total '
-                         f'({ga.get("gap_percentage", 0):.1f}% of the reference); mean {design.fmt_bp(ga.get("mean_gap_size", 0))}, '
+                         f'({_num(ga.get("gap_percentage", 0), "{:.1f}")}% of the reference); mean {design.fmt_bp(ga.get("mean_gap_size", 0))}, '
                          f'median {design.fmt_bp(ga.get("median_gap_size", 0))}, largest {design.fmt_bp(ga.get("max_gap_size", 0))}.</p>')
             parts.append(self._figure(self._plot(self.plotter.gap_figure(), "gaps"),
                                       "Gaps by start position and length (colour: reference), the largest gaps, gap length "
@@ -384,14 +386,16 @@ class InteractiveReportGenerator:
         if not scores:
             self._section("quality", "Quality score", '<p class="note">No quality score was computed.</p>')
             return
-        overall = float(self.quality_scores.get('overall_score', 0) or 0)
+        score = self.quality_scores.get('overall_score', 0)
+        overall = float(score or 0)
         category = self.quality_scores.get('category') or self._category_for(overall)
         weights = QualityScorer.DEFAULT_WEIGHTS
-        rows = [[_e(name.replace('_', ' ').capitalize()), f"{weights.get(name, 0):.0%}", f"{score:.2f}",
-                 f"{self.quality_scores.get('weighted_scores', {}).get(name, score * weights.get(name, 0)):.3f}"]
+        weighted = self.quality_scores.get('weighted_scores', {}) or {}
+        rows = [[_e(name.replace('_', ' ').capitalize()), f"{weights.get(name, 0):.0%}", _num(score, "{:.2f}"),
+                 _num(weighted.get(name, None if score is None else score * weights.get(name, 0)), "{:.3f}")]
                 for name, score in scores.items()]
-        rows.append(["<strong>Overall</strong>", "", "", f"<strong>{overall:.3f}</strong>"])
-        body = (f'<p class="lead">Overall score {overall:.2f} of 1: {status_badge(category)}.</p>'
+        rows.append(["<strong>Overall</strong>", "", "", f"<strong>{_num(score, '{:.3f}')}</strong>"])
+        body = (f'<p class="lead">Overall score {_num(score, "{:.2f}")} of 1: {status_badge(category)}.</p>'
                 + self._figure(self._plot(self.plotter.quality_figure(), "quality"),
                                "Component scores with their weights, the observed breadth, depth, uniformity and mapping "
                                "efficiency relative to the design targets, and the overall score against the category thresholds.")
@@ -419,9 +423,8 @@ class InteractiveReportGenerator:
         for name, entry in (corr.get('features') or {}).items():
             cells = [_e(name.replace('_', ' '))]
             for target in ('breadth', 'mean_depth'):
-                rho = entry.get(f'rho_{target}', float('nan'))
-                p = entry.get(f'p_{target}', float('nan'))
-                cells += ["\u2013", "\u2013"] if rho != rho else [f"{rho:+.3f}", f"{p:.3g}"]
+                rho = entry.get(f'rho_{target}')
+                cells += [_num(rho, "{:+.3f}"), _num(entry.get(f'p_{target}'), "{:.3g}")]
             rows.append(cells)
         table = self._table(
             f"Spearman rank correlation between window features and coverage over {corr.get('windows', 0):,} windows of "
@@ -431,14 +434,14 @@ class InteractiveReportGenerator:
         return table + self._gc_decile_table(corr)
 
     def _gc_decile_table(self, corr: Dict[str, Any]) -> str:
-        gc_rows = [[f"{b['gc_min']}-{b['gc_max']}%", _num(b['windows']), f"{b['mean_breadth']:.1f}", f"{b['mean_depth']:.2f}"]
+        gc_rows = [[f"{b['gc_min']}-{b['gc_max']}%", _num(b['windows']), _num(b['mean_breadth'], "{:.1f}"), _num(b['mean_depth'], "{:.2f}")]
                    for b in corr.get('breadth_by_gc', []) or []]
         return self._table("Window breadth and depth by GC decile.", ["GC", "Windows", "Mean breadth (%)", "Mean depth"],
                            gc_rows, numeric={1, 2, 3}, css="compact kv") if gc_rows else ""
 
     def _create_challenging_windows_table(self) -> str:
         windows = self.reference_analysis.get('challenging_windows') or {}
-        rows = [[_e(ref), _num(w['start']), _num(w['end']), f"{w['breadth']:.1f}", _e(', '.join(w.get('reasons', [])))]
+        rows = [[_e(ref), _num(w['start']), _num(w['end']), _num(w['breadth'], "{:.1f}"), _e(', '.join(w.get('reasons', [])))]
                 for ref, entries in windows.items() for w in entries]
         if not rows:
             return '<p class="note">No window with low breadth and an extreme sequence feature.</p>'

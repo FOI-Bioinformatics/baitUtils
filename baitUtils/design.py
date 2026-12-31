@@ -16,8 +16,9 @@ wears a data colour; identity comes from a swatch beside the text.
 
 from __future__ import annotations
 
-from typing import Dict, Iterable, List, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+import html
 import math
 import numpy as np
 
@@ -105,14 +106,26 @@ def rgba(hex_color: str, alpha: float) -> str:
     return f"rgba({r},{g},{b},{alpha})"
 
 
-def fmt_bp(value: float) -> str:
-    """Compact base-pair label: 850 bp, 12.5 kb, 3.2 Mb, 1.1 Gb."""
+def fmt_bp(value: Optional[float]) -> str:
+    """Compact base-pair label: 850 bp, 12.5 kb, 3.2 Mb, 1.1 Gb; "n/a" for None and NaN.
+
+    The value is rounded to the displayed precision before the unit is chosen,
+    so that 999.5 reads 1.0 kb and not 1000 bp.
+    """
+    if value is None or not math.isfinite(value):
+        return "n/a"
     value = float(value)
-    for unit, factor in (("Gb", 1e9), ("Mb", 1e6), ("kb", 1e3)):
-        if abs(value) >= factor:
-            number = value / factor
-            return f"{number:.1f} {unit}" if number < 100 else f"{number:.0f} {unit}"
-    return f"{value:.0f} bp"
+    for unit, factor in (("bp", 1.0), ("kb", 1e3), ("Mb", 1e6), ("Gb", 1e9)):
+        number = value / factor
+        digits = 0 if unit == "bp" or abs(round(number, 1)) >= 100 else 1
+        if abs(round(number, digits)) < 1000:
+            break
+    return f"{number:.{digits}f} {unit}"
+
+
+def escape_plotly(text) -> str:
+    """Escape a name from an input file for Plotly text, which reads tags and entities."""
+    return html.escape(str(text), quote=False)
 
 
 def fmt_count(value: float) -> str:

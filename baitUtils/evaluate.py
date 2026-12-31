@@ -377,6 +377,7 @@ def main(args):
                 quality_scores=quality_score.to_dict(),
                 output_dir=output_dir,
                 coverage_arrays=analyzer.coverage_arrays,
+                offline_plots=args.offline_plots,
             )
             interactive_plotter.create_all_interactive_plots()
         

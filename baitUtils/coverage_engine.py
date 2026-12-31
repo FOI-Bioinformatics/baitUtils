@@ -326,6 +326,16 @@ def breadth_by_identity(
     return rows
 
 
+def depth_at_least(arrays: Iterable[np.ndarray], max_depth: int) -> np.ndarray:
+    """Percentage of all bases with depth >= d, for d = 0..max_depth."""
+    counts = np.zeros(max_depth + 1, dtype=np.int64)
+    for array in arrays:
+        clipped = np.minimum(np.asarray(array), max_depth).astype(np.int64)
+        counts += np.bincount(clipped, minlength=max_depth + 1)
+    at_least = np.cumsum(counts[::-1])[::-1]
+    return 100.0 * at_least / max(int(at_least[0]), 1)
+
+
 def depth_runs(depth: np.ndarray) -> List[Tuple[int, int, int]]:
     """Run-length encode a depth array as (start, end, depth), as bedtools genomecov -bga."""
     arr = np.asarray(depth)

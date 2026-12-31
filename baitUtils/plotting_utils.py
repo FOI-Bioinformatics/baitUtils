@@ -16,8 +16,19 @@ import seaborn as sns
 import pandas as pd
 import numpy as np
 from itertools import combinations
+from matplotlib.colors import LinearSegmentedColormap
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
+
+from baitUtils import design
+
+#: Colour of a plot with a single series.
+SINGLE = design.series_color(0)
+
+
+def _palette(df: pd.DataFrame, color_col: str) -> dict:
+    """One categorical design colour per value of the colour column, in sorted order."""
+    return {level: design.series_color(i) for i, level in enumerate(sorted(df[color_col].dropna().unique()))}
 
 
 class PlotGenerator:
@@ -41,10 +52,10 @@ class PlotGenerator:
         if color_col:
             kde = bool(df.groupby(color_col, observed=True)[column].nunique().min() > 1)
             sns.histplot(data=df, x=column, hue=color_col, multiple="stack",
-                        palette="Set1", kde=kde)
+                        palette=_palette(df, color_col), kde=kde)
         else:
             kde = bool(df[column].nunique() > 1)
-            sns.histplot(data=df, x=column, kde=kde, color='blue')
+            sns.histplot(data=df, x=column, kde=kde, color=SINGLE)
         plt.title(f'Histogram of {column}')
         plt.xlabel(column)
         plt.ylabel('Frequency')
@@ -59,10 +70,10 @@ class PlotGenerator:
         """Generate and save a boxplot for the specified column."""
         plt.figure(figsize=self.figure_size)
         if color_col:
-            sns.boxplot(data=df, y=column, x=color_col, hue=color_col, legend=False, palette="Set1")
+            sns.boxplot(data=df, saturation=1, y=column, x=color_col, hue=color_col, legend=False, palette=_palette(df, color_col))
             plt.xlabel(color_col)
         else:
-            sns.boxplot(data=df, y=column, color='green')
+            sns.boxplot(data=df, saturation=1, y=column, color=SINGLE)
             plt.xlabel('')
         plt.title(f'Boxplot of {column}')
         plt.ylabel(column)
@@ -77,10 +88,10 @@ class PlotGenerator:
         """Generate and save a violin plot for the specified column."""
         plt.figure(figsize=self.figure_size)
         if color_col:
-            sns.violinplot(data=df, y=column, x=color_col, hue=color_col, legend=False, palette="Set1", inner="quartile")
+            sns.violinplot(data=df, saturation=1, y=column, x=color_col, hue=color_col, legend=False, palette=_palette(df, color_col), inner="quartile")
             plt.xlabel(color_col)
         else:
-            sns.violinplot(data=df, y=column, color='orange', inner="quartile")
+            sns.violinplot(data=df, saturation=1, y=column, color=SINGLE, inner="quartile")
             plt.xlabel('')
         plt.title(f'Violin Plot of {column}')
         plt.ylabel(column)
@@ -95,9 +106,9 @@ class PlotGenerator:
         """Generate and save a density plot for the specified column."""
         plt.figure(figsize=self.figure_size)
         if color_col:
-            sns.kdeplot(data=df, x=column, hue=color_col, palette="Set1", fill=True)
+            sns.kdeplot(data=df, x=column, hue=color_col, palette=_palette(df, color_col), fill=True)
         else:
-            sns.kdeplot(data=df, x=column, fill=True, color='red')
+            sns.kdeplot(data=df, x=column, fill=True, color=SINGLE)
         plt.title(f'Density Plot of {column}')
         plt.xlabel(column)
         plt.ylabel('Density')
@@ -112,10 +123,10 @@ class PlotGenerator:
         """Generate and save a boxen plot for the specified column."""
         plt.figure(figsize=self.figure_size)
         if color_col:
-            sns.boxenplot(data=df, y=column, x=color_col, hue=color_col, legend=False, palette="Set1")
+            sns.boxenplot(data=df, saturation=1, y=column, x=color_col, hue=color_col, legend=False, palette=_palette(df, color_col))
             plt.xlabel(color_col)
         else:
-            sns.boxenplot(data=df, y=column, color='brown')
+            sns.boxenplot(data=df, saturation=1, y=column, color=SINGLE)
             plt.xlabel('')
         plt.title(f'Boxen Plot of {column}')
         plt.ylabel(column)
@@ -130,10 +141,10 @@ class PlotGenerator:
         """Generate and save a swarm plot for the specified column."""
         plt.figure(figsize=self.figure_size)
         if color_col:
-            sns.swarmplot(data=df, y=column, x=color_col, hue=color_col, legend=False, palette="Set1")
+            sns.swarmplot(data=df, y=column, x=color_col, hue=color_col, legend=False, palette=_palette(df, color_col))
             plt.xlabel(color_col)
         else:
-            sns.swarmplot(data=df, y=column, color='cyan')
+            sns.swarmplot(data=df, y=column, color=SINGLE)
             plt.xlabel('')
         plt.title(f'Swarm Plot of {column}')
         plt.ylabel(column)
@@ -148,9 +159,9 @@ class PlotGenerator:
         """Generate and save a scatterplot for the specified x and y columns."""
         plt.figure(figsize=self.figure_size)
         if color_col:
-            sns.scatterplot(data=df, x=x_col, y=y_col, hue=color_col, palette="Set1")
+            sns.scatterplot(data=df, x=x_col, y=y_col, hue=color_col, palette=_palette(df, color_col))
         else:
-            sns.scatterplot(data=df, x=x_col, y=y_col, color='purple')
+            sns.scatterplot(data=df, x=x_col, y=y_col, color=SINGLE)
         plt.title(f'Scatterplot of {x_col} vs {y_col}')
         plt.xlabel(x_col)
         plt.ylabel(y_col)
@@ -165,9 +176,9 @@ class PlotGenerator:
         """Generate and save a joint plot for the specified x and y columns."""
         if color_col:
             g = sns.jointplot(data=df, x=x_col, y=y_col, hue=color_col, 
-                             palette="Set1", kind='scatter')
+                             palette=_palette(df, color_col), kind='scatter')
         else:
-            g = sns.jointplot(data=df, x=x_col, y=y_col, kind='scatter', color='magenta')
+            g = sns.jointplot(data=df, x=x_col, y=y_col, kind='scatter', color=SINGLE)
         g.fig.suptitle(f'Joint Plot of {x_col} vs {y_col}', y=1.02)
         plt.tight_layout()
         filename = os.path.join(outdir, f'jointplot_{x_col}_vs_{y_col}.{file_format}')
@@ -180,7 +191,8 @@ class PlotGenerator:
         """Generate and save a correlation heatmap for the specified columns."""
         plt.figure(figsize=(12, 10))
         corr_matrix = df[columns].corr()
-        sns.heatmap(corr_matrix, annot=True, fmt=".2f", cmap='coolwarm', square=True)
+        cmap = LinearSegmentedColormap.from_list("baitutils_diverging", design.DIVERGING)
+        sns.heatmap(corr_matrix, annot=True, fmt=".2f", cmap=cmap, vmin=-1, vmax=1, square=True)
         plt.title('Correlation Heatmap')
         plt.tight_layout()
         filename = os.path.join(outdir, f'heatmap_correlation.{file_format}')
@@ -191,8 +203,10 @@ class PlotGenerator:
     def generate_pairplot(self, df: pd.DataFrame, columns: List[str], 
                          color_col: Optional[str], outdir: str, file_format: str) -> None:
         """Generate and save a pair plot for the specified columns."""
-        sns.pairplot(df, vars=columns, hue=color_col, 
-                    palette="Set1" if color_col else None)
+        if color_col:
+            sns.pairplot(df, vars=columns, hue=color_col, palette=_palette(df, color_col))
+        else:
+            sns.pairplot(df, vars=columns, plot_kws={'color': SINGLE}, diag_kws={'color': SINGLE})
         plt.suptitle('Pair Plot', y=1.02)
         plt.tight_layout()
         filename = os.path.join(outdir, f'pairplot.{file_format}')
@@ -238,9 +252,9 @@ class PlotGenerator:
         # Plot PCA Scores
         plt.figure(figsize=(10, 8))
         if color_col:
-            sns.scatterplot(data=pca_df, x='PC1', y='PC2', hue=color_col, palette="Set1")
+            sns.scatterplot(data=pca_df, x='PC1', y='PC2', hue=color_col, palette=_palette(df, color_col))
         else:
-            sns.scatterplot(data=pca_df, x='PC1', y='PC2', color='darkorange')
+            sns.scatterplot(data=pca_df, x='PC1', y='PC2', color=SINGLE)
         plt.title('PCA Scores Plot')
         plt.xlabel(f'PC1 ({pca.explained_variance_ratio_[0]*100:.2f}%)')
         plt.ylabel(f'PC2 ({pca.explained_variance_ratio_[1]*100:.2f}%)')
@@ -255,8 +269,8 @@ class PlotGenerator:
         plt.figure(figsize=(10, 8))
         for i, (col, pc1, pc2) in enumerate(zip(loadings_df.index, 
                                                loadings_df['PC1'], loadings_df['PC2'])):
-            plt.arrow(0, 0, pc1, pc2, color='r', alpha=0.5)
-            plt.text(pc1*1.15, pc2*1.15, col, color='g', ha='center', va='center')
+            plt.arrow(0, 0, pc1, pc2, color=SINGLE, alpha=0.5)
+            plt.text(pc1*1.15, pc2*1.15, col, color=design.CHROME["ink"], ha='center', va='center')
         plt.xlabel('PC1 Loadings')
         plt.ylabel('PC2 Loadings')
         plt.title('PCA Loadings Plot')

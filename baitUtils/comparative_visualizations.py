@@ -306,7 +306,8 @@ class ComparativeVisualizer:
         refs = design.select_references({r: {'length': n} for r, n in lengths.items()}, max_references)
         names = [s.name for s in oligo_sets]
         colors = set_colors(names)
-        fig = make_subplots(rows=len(refs), cols=1, subplot_titles=[design.truncate(r, 40) for r in refs],
+        fig = make_subplots(rows=len(refs), cols=1,
+                            subplot_titles=[design.escape_plotly(design.truncate(r, 40)) for r in refs],
                             vertical_spacing=min(0.12, 0.6 / max(len(refs), 1)))
         for i, ref in enumerate(refs, 1):
             for s in oligo_sets:
@@ -315,8 +316,9 @@ class ComparativeVisualizer:
                     continue
                 x, y = design.bin_coverage(array, 1000)
                 fig.add_trace(go.Scatter(x=x, y=y, mode="lines", line=dict(color=colors[s.name], width=1.5),
-                                         name=s.name, legendgroup=s.name, showlegend=(i == 1),
-                                         hovertemplate=s.name + "<br>position %{x:,.0f}<br>depth %{y:.2f}<extra></extra>"),
+                                         name=design.escape_plotly(s.name),
+                                         legendgroup=design.escape_plotly(s.name), showlegend=(i == 1),
+                                         hovertemplate=design.escape_plotly(s.name) + "<br>position %{x:,.0f}<br>depth %{y:.2f}<extra></extra>"),
                               row=i, col=1)
             fig.update_xaxes(range=[0, lengths[ref]], row=i, col=1)
             fig.update_yaxes(rangemode="tozero", title_text="Depth" if i == 1 else None, row=i, col=1)
@@ -361,9 +363,9 @@ class ComparativeVisualizer:
                 else:
                     rel = best / v if v > 0 else 1.0
                 relative.append(min(rel, 1.0) if np.isfinite(rel) else 0.0)
-                text.append(f"{name}: {fmt.format(v)} (best {fmt.format(best)})")
+                text.append(f"{design.escape_plotly(name)}: {fmt.format(v)} (best {fmt.format(best)})")
             fig.add_trace(go.Scatter(
-                x=relative, y=[m[1] for m in columns], mode="markers", name=name,
+                x=relative, y=[m[1] for m in columns], mode="markers", name=design.escape_plotly(name),
                 marker=dict(size=12, color=colors[name], line=dict(color=CHROME["surface"], width=1.5)),
                 text=text, hovertemplate="%{text}<extra></extra>"))
         design.plotly_layout(fig, "Metrics relative to the best set", 120 + 48 * len(columns),
