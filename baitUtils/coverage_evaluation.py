@@ -24,6 +24,7 @@ from baitUtils.coverage_analysis import (
     DEPRECATED_HELP,
     ForcedOligoHandler,
     build_mappings,
+    check_output_paths,
     load_filtered_hits,
     shown_ids,
     warn_deprecated_options,
@@ -61,6 +62,10 @@ def uncovered_summary(uncovered: int, mask: Dict[str, np.ndarray]) -> str:
 def run_check(args) -> None:
     """Evaluate coverage with the numpy engine and write the requested outputs."""
     ensure_logging(**logging_kwargs(args))
+    check_output_paths(
+        [p for p in (args.alignments, args.reference, args.forced_oligos, args.targets) if p],
+        [p for p in (args.coverage_out, args.longest_uncovered_out,
+                     args.uncovered_fasta, args.n_split_fasta) if p])
     warn_deprecated_options(args)
 
     reference = read_reference(args.reference)
@@ -70,18 +75,21 @@ def run_check(args) -> None:
 
     hits = load_filtered_hits(args)
 
+    mappings = build_mappings(hits, lengths, args.reference)
     forced = ForcedOligoHandler.read_forced_oligos(args.forced_oligos)
     if forced:
-        missing = ForcedOligoHandler.without_hits(forced, hits)
+        missing = ForcedOligoHandler.without_mappings(forced, mappings)
         if len(missing) == len(forced):
             raise InputError("No forced oligos matched the mapped oligos: none of the "
-                             f"{len(forced)} forced oligo(s) has a hit passing the filters")
+                             f"{len(forced)} forced oligo(s) has a hit passing the filters "
+                             f"on a reference in {args.reference}")
         if missing:
             logging.warning(f"{len(missing)} forced oligo(s) have no hit passing the filters: "
-                            f"{shown_ids(missing)}")
-        hits = [h for h in hits if h.q_name in forced]
+                            f"{shown_ids(missing)} (hits on references absent from the FASTA "
+                            "do not count)")
+        mappings = {ref: [m for m in maps if m.oligo_id in forced]
+                    for ref, maps in mappings.items()}
 
-    mappings = build_mappings(hits, lengths, args.reference)
     depth = depth_arrays((m for maps in mappings.values() for m in maps), lengths)
     regions, total_uncovered = uncovered_regions(depth, args.min_coverage, mask)
     logging.info(f"Bases under min coverage: {uncovered_summary(total_uncovered, mask)}")
@@ -140,7 +148,7 @@ def add_coverage_arguments(parser: argparse.ArgumentParser, min_coverage_help: s
     
     # Deprecated
     add_argument(parser, "--temp-dir", dest="temp_dir", type=Path, aliases=("--temp_dir",),
-                 help=DEPRECATED_HELP)
+                 deprecated=True, help=DEPRECATED_HELP)
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

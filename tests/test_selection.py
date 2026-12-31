@@ -1,6 +1,5 @@
 """Tests for the lazy marginal-gain bait selection used by the fill command."""
 
-import logging
 import random
 import time
 
@@ -95,10 +94,9 @@ def test_forced_baits_not_counted_in_budget(m):
     assert r.gains["o000"] == 120 and r.gains["o001"] == 10
 
 
-def test_forced_ids_missing_are_reported(m, caplog):
-    with caplog.at_level(logging.WARNING):
-        r = select_baits(m, L, forced=["o000", "absent"])
-    assert "1 forced" in caplog.text
+def test_forced_ids_missing_are_reported(m):
+    r = select_baits(m, L, forced=["o000", "absent"])
+    assert r.forced_missing == ["absent"]
     assert "absent" not in r.selected and r.forced == {"o000"}
 
 

@@ -35,9 +35,16 @@ def register_alias(parser: argparse.ArgumentParser, action: argparse.Action, *al
 
 
 def add_argument(parser: argparse.ArgumentParser, *flags: str,
-                 aliases: Iterable[str] = (), **kwargs) -> argparse.Action:
-    """parser.add_argument with hidden alias spellings."""
+                 aliases: Iterable[str] = (), deprecated: bool = False,
+                 **kwargs) -> argparse.Action:
+    """
+    parser.add_argument with hidden alias spellings. deprecated marks an
+    option without effect; the configuration file does not apply 'common'
+    keys to it.
+    """
     action = parser.add_argument(*flags, **kwargs)
+    # Not action.deprecated: Python 3.13 argparse uses that name and would warn itself.
+    action.no_effect = deprecated
     register_alias(parser, action, *aliases)
     return action
 

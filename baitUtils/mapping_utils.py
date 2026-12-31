@@ -7,6 +7,7 @@ Core mapping utilities for sequence mapping operations using external tools.
 Provides functionality for running mappers, parsing results, and managing outputs.
 """
 
+import gzip
 import logging
 import math
 import os
@@ -131,6 +132,13 @@ def is_psl_data_line(line: str) -> bool:
     return first.isdigit()
 
 
+def _open_text(path: Union[str, Path]):
+    """Open an alignment file for reading as text; names ending in .gz are gzipped."""
+    if str(path).lower().endswith(".gz"):
+        return gzip.open(path, "rt")
+    return open(path)
+
+
 def read_psl_header(psl_path: Union[str, Path]) -> List[str]:
     """
     Every line before the first PSL record, verbatim (blank lines included).
@@ -139,7 +147,7 @@ def read_psl_header(psl_path: Union[str, Path]) -> List[str]:
     with spaces, so header detection is positional rather than by prefix.
     """
     header = []
-    with open(psl_path) as fh:
+    with _open_text(psl_path) as fh:
         for line in fh:
             if is_psl_data_line(line):
                 break
@@ -157,7 +165,7 @@ def parse_psl(psl_path: Union[str, Path]) -> Iterator[PSLHit]:
     """
     skipped = 0
     in_header = True
-    with open(psl_path) as fh:
+    with _open_text(psl_path) as fh:
         for line in fh:
             if in_header:
                 # Everything before the first record is header, whatever it starts with.
@@ -255,7 +263,7 @@ def parse_paf_line(line: str) -> Optional[PSLHit]:
 def parse_paf(paf_path: Union[str, Path]) -> Iterator[PSLHit]:
     """Yield PSLHit records from a PAF file, skipping comment and malformed lines."""
     skipped = 0
-    with open(paf_path) as fh:
+    with _open_text(paf_path) as fh:
         for line in fh:
             if not line.strip() or line.startswith("#"):
                 continue

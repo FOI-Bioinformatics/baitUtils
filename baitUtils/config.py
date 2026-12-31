@@ -92,7 +92,8 @@ def apply_config(subparsers: Dict[str, argparse.ArgumentParser], config: Dict[st
     Warnings are given for a section that is not a command, for a key in a
     command section that the command does not have, and for a key in the
     common section that no command has. A common key is applied silently
-    to the commands that have it.
+    to the commands that have it, except to options without effect
+    (deprecated in add_argument); a command section still sets those.
     """
     dests_per_command = {
         command: {action.dest: action for action in parser._actions}
@@ -112,7 +113,8 @@ def apply_config(subparsers: Dict[str, argparse.ArgumentParser], config: Dict[st
     errors: List[str] = []
     for command, parser in subparsers.items():
         dests = dests_per_command[command]
-        values = {key: (COMMON, value) for key, value in common.items() if key in dests}
+        values = {key: (COMMON, value) for key, value in common.items()
+                  if key in dests and not getattr(dests[key], "no_effect", False)}
         specific = config.get(command, {}) or {}
         unknown = [key for key in specific if key not in dests]
         if unknown:

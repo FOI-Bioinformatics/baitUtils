@@ -27,6 +27,20 @@ def shown_ids(ids: List[str], limit: int = 10) -> str:
     return ", ".join(ids[:limit]) + (" ..." if len(ids) > limit else "")
 
 
+def check_output_paths(inputs: Iterable[Path], outputs: Iterable[Path]) -> None:
+    """
+    Input error if an output would overwrite an input or another output.
+    Paths are compared after resolving. Call before reading or writing.
+    """
+    seen = {Path(p).resolve(): p for p in inputs}
+    for out in outputs:
+        key = Path(out).resolve()
+        if key in seen:
+            raise InputError(f"Output {out} would overwrite {seen[key]}; choose a different "
+                             f"output path")
+        seen[key] = out
+
+
 def load_filtered_hits(args) -> List[PSLHit]:
     """
     Hits of --alignments that pass the identity, length and strand filters.
@@ -98,7 +112,7 @@ class SequenceProcessor:
     def export_uncovered_fasta(
         uncovered_regions: Dict[str, List[Tuple[int, int]]],
         fasta_path: Path,
-        output_path: Path,
+        output_path: Optional[Path],
         n_split_path: Optional[Path] = None,
         extend_bp: int = 0,
         length_cutoff: int = 0,
@@ -106,10 +120,11 @@ class SequenceProcessor:
         reference_seqs: Optional[Dict[str, str]] = None
     ) -> None:
         """
-        Export uncovered regions as FASTA (optionally extended on both sides)
-        and, when n_split_path is given, the regions split at 'N' runs into
-        pieces of at least oligo_length bases. Pass reference_seqs to reuse
-        sequences that are already loaded instead of reading fasta_path.
+        Export uncovered regions (optionally extended on both sides) as FASTA
+        to output_path and, split at 'N' runs into pieces of at least
+        oligo_length bases, to n_split_path; either path may be None. Pass
+        reference_seqs to reuse sequences that are already loaded instead of
+        reading fasta_path.
         """
         if reference_seqs is None:
             reference_seqs = read_reference(fasta_path)
@@ -153,8 +168,9 @@ class SequenceProcessor:
                         )
                         n_split_records.append(split_record)
 
-        SeqIO.write(uncovered_records, output_path, "fasta")
-        logging.info(f"Wrote {total_regions} uncovered regions to {output_path}")
+        if output_path:
+            SeqIO.write(uncovered_records, output_path, "fasta")
+            logging.info(f"Wrote {total_regions} uncovered regions to {output_path}")
         if n_split_path:
             SeqIO.write(n_split_records, n_split_path, "fasta")
             logging.info(f"Wrote {n_split_regions} N-split regions to {n_split_path}")
@@ -172,9 +188,12 @@ class ForcedOligoHandler:
             return {line.strip() for line in f if line.strip()}
 
     @staticmethod
-    def without_hits(forced: Set[str], hits: Iterable[PSLHit]) -> List[str]:
-        """Forced IDs, sorted, that have no hit among hits (the hits passing the filters)."""
-        present = {hit.q_name for hit in hits}
+    def without_mappings(forced: Set[str], mappings: Mappings) -> List[str]:
+        """
+        Forced IDs, sorted, with no mapping: no hit passing the filters on a
+        reference in the FASTA.
+        """
+        present = {m.oligo_id for maps in mappings.values() for m in maps}
         return sorted(set(forced) - present)
 
 
@@ -182,7 +201,7 @@ def write_coverage_outputs(args, depth, regions, reference_seqs) -> None:
     """
     Write the optional outputs shared by check and fill: the depth runs
     (--coverage-out), the uncovered regions (--longest-uncovered-out) and the
-    uncovered-region FASTA (--uncovered-fasta, with --n-split-fasta for the
+    uncovered-region FASTA (--uncovered-fasta, and --n-split-fasta for the
     pieces split at N runs).
     """
     if args.coverage_out:
@@ -199,7 +218,7 @@ def write_coverage_outputs(args, depth, regions, reference_seqs) -> None:
         logging.info(f"Wrote {count} uncovered stretches >= "
                      f"{args.uncovered_length_cutoff}bp to {args.longest_uncovered_out}")
 
-    if args.uncovered_fasta:
+    if args.uncovered_fasta or args.n_split_fasta:
         if not args.n_split_fasta:
             logging.info("--n-split-fasta not given; writing the uncovered FASTA only")
         SequenceProcessor.export_uncovered_fasta(

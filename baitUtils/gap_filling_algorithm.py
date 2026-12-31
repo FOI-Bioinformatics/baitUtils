@@ -40,6 +40,7 @@ class SelectionResult:
     depth: Dict[str, np.ndarray]    # final depth with all selected baits
     uncovered_bases: int            # bases (inside mask, if given) with final depth < min_coverage
     stop_reason: str                # "complete" | "budget" | "no_gain"
+    forced_missing: List[str]       # forced IDs not among the candidate mappings, sorted
 
 
 def _group_by_bait(mappings: Mappings, lengths: Dict[str, int]) -> Dict[str, List[_BaitMapping]]:
@@ -150,7 +151,7 @@ def select_baits(
     - Forced baits: IDs in forced that occur among the mappings are applied
       first, in sorted ID order, without the spacing or min_contribution
       checks. Their gain is the value computed when each is inserted. IDs
-      not found are reported in one warning.
+      not found are returned in forced_missing.
     - Budget: max_baits counts non-forced baits only.
     - Stop rules: selection stops when no bait has gain >= min_contribution
       (stop_reason "complete" if no assessable base is below min_coverage,
@@ -237,9 +238,6 @@ def select_baits(
 
     forced_ids = set(forced)
     forced_found = sorted(b for b in forced_ids if b in baits)
-    n_missing = len(forced_ids) - len(forced_found)
-    if n_missing:
-        logger.warning("%d forced oligo(s) not found among the candidate mappings", n_missing)
     for bait in forced_found:
         gains[bait] = bait_gain(bait, mapping_gains(bait))
         add(bait)
@@ -294,4 +292,5 @@ def select_baits(
         depth=depth,
         uncovered_bases=uncovered,
         stop_reason=stop_reason,
+        forced_missing=sorted(forced_ids - set(forced_found)),
     )

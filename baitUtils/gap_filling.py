@@ -25,6 +25,7 @@ from baitUtils.coverage_analysis import (
     DEPRECATED_HELP,
     ForcedOligoHandler,
     build_mappings,
+    check_output_paths,
     load_filtered_hits,
     shown_ids,
     warn_deprecated_options,
@@ -60,13 +61,7 @@ def check_paths(args) -> None:
         raise InputError(f"Bait FASTA not found: {args.baits}")
     inputs = [p for p in (args.alignments, args.reference, args.baits, args.forced_oligos,
                           args.targets) if p]
-    seen = {Path(p).resolve(): p for p in inputs}
-    for out in _output_paths(args):
-        key = Path(out).resolve()
-        if key in seen:
-            raise InputError(f"Output {out} would overwrite {seen[key]}; choose a different "
-                             f"--output or other output path")
-        seen[key] = out
+    check_output_paths(inputs, _output_paths(args))
 
 
 def selection_order(result: SelectionResult, forced) -> List[str]:
@@ -140,7 +135,7 @@ def run_fill(args) -> None:
     # Forced baits are always part of the output (N-15), also those without
     # a passing hit; those cannot add coverage, so the user is told.
     forced = ForcedOligoHandler.read_forced_oligos(args.forced_oligos)
-    unplaced = sorted(forced - candidates)
+    unplaced = ForcedOligoHandler.without_mappings(forced, mappings)
     if unplaced:
         logging.warning(f"{len(unplaced)} forced oligo(s) have no hit passing the filters on a "
                         f"reference in the FASTA and add no coverage; they are kept in the "
@@ -162,7 +157,7 @@ def run_fill(args) -> None:
         spacing=args.spacing_distance,
         min_contribution=args.min_contribution,
         max_baits=args.max_baits,
-        forced=forced & candidates,
+        forced=forced,
         sequences=reference,
         mask=mask,
     )
@@ -199,11 +194,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
     # Deprecated: no effect since 0.7.0
     add_argument(parser, "--max-passes", dest="max_passes", type=positive_int,
-                 aliases=("--max_passes",), help=DEPRECATED_HELP)
+                 aliases=("--max_passes",), deprecated=True, help=DEPRECATED_HELP)
     add_argument(parser, "--max-oligos-per-pass", dest="max_oligos_per_pass", type=positive_int,
-                 aliases=("--max_oligos_per_pass",), help=DEPRECATED_HELP)
+                 aliases=("--max_oligos_per_pass",), deprecated=True, help=DEPRECATED_HELP)
     add_argument(parser, "--stall-rounds", dest="stall_rounds", type=positive_int,
-                 aliases=("--stall_rounds",), help=DEPRECATED_HELP)
+                 aliases=("--stall_rounds",), deprecated=True, help=DEPRECATED_HELP)
 
     # Output
     parser.add_argument("--output", type=Path, default=Path("selected_oligos.txt"),
