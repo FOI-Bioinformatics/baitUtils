@@ -52,7 +52,11 @@ Regression tests are in `tests/test_audit2_phase4.py`,
 
 - `check` stops with exit status 1, before it reads or writes anything, if an
   output path equals an input path or another output path, as `fill` does; it
-  overwrote the file.
+  overwrote the file. Both commands also recognise an existing output that is
+  the same file under another name (a hard link, or a different case on a
+  case-insensitive file system).
+- `map`: a `--filter-identity` below `--min-identity` is reported as an input
+  error that names the two options.
 - `check` and `fill`: `--n-split-fasta` writes its file also without
   `--uncovered-fasta` (N-18).
 - `check` and `fill` read gzipped PSL and PAF alignment files (`.psl.gz`,
@@ -75,15 +79,17 @@ Regression tests are in `tests/test_audit2_phase4.py`,
 - A failure to load ViennaRNA's DNA parameters is a warning and the energies
   are not computed, instead of a crash on import (F-53).
 - NaN and infinity inside arrays are written as `null` in JSON (N-37).
-- Reports and figures: base-pair labels are rounded before the unit is chosen
-  and missing base-pair values and scores read "n/a", also for results
-  reloaded from `evaluation.json` (N-61); gaps with equal truncated labels are separate bars
+- Reports and figures: base-pair labels are rounded before the unit is chosen.
+  Missing values read "n/a" in figures and base-pair labels and are shown as
+  an en dash in report tables, also for results reloaded from
+  `evaluation.json` (N-61). Gaps with equal truncated labels are separate bars
   in "Largest gaps", which are now spaced (N-53, N-55); the Gaps tile reads
   "bp in gaps" (N-54); the static depth histogram has an overflow bar (N-56);
   "Depth per reference" notes when only the 25 longest references are shown
   (N-57); reference and set names are escaped in Plotly text (N-58); the
-  cumulative depth curve is faster to compute (N-59); `--offline-plots` also
-  embeds plotly.js in `interactive_plots/*.html` (N-60).
+  cumulative depth curve is faster to compute (N-59).
+- `evaluate --offline-plots` also covers `interactive_plots/*.html`: the pages
+  load one `plotly.min.js` written next to them (N-60).
 
 ## 0.9.0 (2026-12-31)
 

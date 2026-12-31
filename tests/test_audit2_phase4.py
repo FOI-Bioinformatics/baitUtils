@@ -6,11 +6,14 @@ command line, packaging and housekeeping. Each test failed before its fix.
 import gzip
 import json
 import logging
+import os
 import shutil
 
 import pytest
 from Bio import SeqIO
 
+from baitUtils.cli_utils import InputError
+from baitUtils.coverage_analysis import check_output_paths
 from baitUtils.coverage_engine import OligoMapping
 from baitUtils.gap_filling_algorithm import select_baits
 
@@ -32,6 +35,28 @@ def test_check_refuses_to_overwrite_reference(dataset, tmp_path, run_cli, capsys
     assert exc.value.code == 1
     assert "would overwrite" in capsys.readouterr().err
     assert ref.read_text() == dataset["reference"].read_text()
+
+
+def test_check_refuses_to_overwrite_hard_link_to_input(dataset, tmp_path, run_cli, capsys):
+    # The same file under another name, as with a case variant on a case-insensitive file system
+    ref = tmp_path / "reference.fa"
+    shutil.copy(dataset["reference"], ref)
+    link = tmp_path / "other_name.fa"
+    os.link(ref, link)
+    with pytest.raises(SystemExit) as exc:
+        run_cli(_check_argv(dataset, "--coverage-out", link, reference=ref))
+    assert exc.value.code == 1
+    assert "would overwrite" in capsys.readouterr().err
+    assert ref.read_text() == dataset["reference"].read_text()
+
+
+def test_output_paths_that_are_one_file_are_refused(tmp_path):
+    first = tmp_path / "first.tsv"
+    first.write_text("x")
+    second = tmp_path / "second.tsv"
+    os.link(first, second)
+    with pytest.raises(InputError, match="would overwrite"):
+        check_output_paths([], [first, second])
 
 
 @pytest.mark.parametrize("option", ["--alignments", "--forced-oligos", "--targets"])

@@ -192,7 +192,8 @@ def add_arguments(parser):
     parser.add_argument(
         '--offline-plots',
         action='store_true',
-        help='Embed plotly.js in the HTML report instead of loading it from a CDN'
+        help='Do not load plotly.js from a CDN: embed it in the HTML report and write one copy '
+             'to interactive_plots/ for the pages there'
     )
     parser.add_argument(
         '--reference-analysis-window',

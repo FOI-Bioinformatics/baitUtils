@@ -10,6 +10,7 @@ and the deprecated no-op options.
 """
 
 import logging
+import os
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
@@ -30,13 +31,19 @@ def shown_ids(ids: List[str], limit: int = 10) -> str:
 def check_output_paths(inputs: Iterable[Path], outputs: Iterable[Path]) -> None:
     """
     Input error if an output would overwrite an input or another output.
-    Paths are compared after resolving. Call before reading or writing.
+    Paths are compared after resolving, and existing files also with
+    os.path.samefile (hard links, case variants on a case-insensitive file
+    system). Call before reading or writing.
     """
     seen = {Path(p).resolve(): p for p in inputs}
     for out in outputs:
         key = Path(out).resolve()
-        if key in seen:
-            raise InputError(f"Output {out} would overwrite {seen[key]}; choose a different "
+        clash = seen.get(key)
+        if clash is None and os.path.exists(out):
+            clash = next((p for p in seen.values()
+                          if os.path.exists(p) and os.path.samefile(out, p)), None)
+        if clash is not None:
+            raise InputError(f"Output {out} would overwrite {clash}; choose a different "
                              f"output path")
         seen[key] = out
 

@@ -166,9 +166,9 @@ Runs the mapper (`-i` baits, `-r` reference) and writes, under `-o` with the
 
 Identity follows BLAT's calculation, so `--filter-identity` is on the same
 scale as pblat's `-minIdentity`, in steps of 0.1 (`--min-identity`,
-`--min-score` and `--min-match` are passed to pblat and warned about under minimap2).
-`--min-match-count` additionally requires a number of matching bases per hit
-(default 0, no limit).
+`--min-score` and `--min-match` are passed to pblat and warned about under
+minimap2). `--min-match-count` additionally requires a number of matching
+bases per hit (default 0, no limit).
 `--max-hits` treats baits with more passing hits as unmapped, which removes
 multi-mapping baits.
 
@@ -348,8 +348,9 @@ evaluation/
                                    (mapping.paf under minimap2)
 ```
 
-The report and the pages in `interactive_plots/` load plotly.js from a CDN;
-with `--offline-plots` they embed it.
+The report and the pages in `interactive_plots/` load plotly.js from a CDN.
+With `--offline-plots` the report embeds it, and the pages load one
+`plotly.min.js` written next to them (keep it with the pages when copying).
 
 The report has a table of contents, numbered figures and tables, summary
 tiles, a per-reference table (length, GC, N, breadth over all bases and

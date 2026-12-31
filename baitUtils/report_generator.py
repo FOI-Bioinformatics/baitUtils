@@ -386,16 +386,16 @@ class InteractiveReportGenerator:
         if not scores:
             self._section("quality", "Quality score", '<p class="note">No quality score was computed.</p>')
             return
-        score = self.quality_scores.get('overall_score', 0)
-        overall = float(score or 0)
+        overall_raw = self.quality_scores.get('overall_score', 0)
+        overall = float(overall_raw or 0)
         category = self.quality_scores.get('category') or self._category_for(overall)
         weights = QualityScorer.DEFAULT_WEIGHTS
         weighted = self.quality_scores.get('weighted_scores', {}) or {}
         rows = [[_e(name.replace('_', ' ').capitalize()), f"{weights.get(name, 0):.0%}", _num(score, "{:.2f}"),
                  _num(weighted.get(name, None if score is None else score * weights.get(name, 0)), "{:.3f}")]
                 for name, score in scores.items()]
-        rows.append(["<strong>Overall</strong>", "", "", f"<strong>{_num(score, '{:.3f}')}</strong>"])
-        body = (f'<p class="lead">Overall score {_num(score, "{:.2f}")} of 1: {status_badge(category)}.</p>'
+        rows.append(["<strong>Overall</strong>", "", "", f"<strong>{_num(overall_raw, '{:.3f}')}</strong>"])
+        body = (f'<p class="lead">Overall score {_num(overall_raw, "{:.2f}")} of 1: {status_badge(category)}.</p>'
                 + self._figure(self._plot(self.plotter.quality_figure(), "quality"),
                                "Component scores with their weights, the observed breadth, depth, uniformity and mapping "
                                "efficiency relative to the design targets, and the overall score against the category thresholds.")

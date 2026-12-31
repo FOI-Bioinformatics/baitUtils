@@ -137,8 +137,10 @@ def fmt_pct(value: float, digits: int = 1) -> str:
     return f"{value:.{digits}f}%"
 
 
-def fmt_depth(value: float) -> str:
-    """Depth with a multiplication sign, one decimal below 10 and none above."""
+def fmt_depth(value: Optional[float]) -> str:
+    """Depth with a multiplication sign, one decimal below 10 and none above; "n/a" for None and NaN."""
+    if value is None or not math.isfinite(value):
+        return "n/a"
     return f"{value:.1f}x" if value < 10 else f"{value:.0f}x"
 
 

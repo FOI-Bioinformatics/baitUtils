@@ -17,7 +17,7 @@ from baitUtils import design, plotting_utils
 from baitUtils.comparative_visualizations import ComparativeVisualizer
 from baitUtils.coverage_engine import depth_at_least
 from baitUtils.coverage_viz import CoverageVisualizer
-from baitUtils.design import fmt_bp
+from baitUtils.design import fmt_bp, fmt_depth
 from baitUtils.interactive_plots import InteractivePlotter
 from baitUtils.report_generator import InteractiveReportGenerator
 
@@ -124,6 +124,11 @@ def test_depth_at_least_matches_loop():
     assert depth_at_least([], 2) == pytest.approx([0, 0, 0])
 
 
+@pytest.mark.parametrize("value, label", [(None, "n/a"), (float("nan"), "n/a"), (0, "0.0x"), (12.4, "12x")])
+def test_fmt_depth(value, label):
+    assert fmt_depth(value) == label
+
+
 # ------------------------------------------------------------------ N-60
 
 def test_offline_interactive_plots(dataset, tmp_path, run_cli, fake_pblat):
@@ -131,8 +136,13 @@ def test_offline_interactive_plots(dataset, tmp_path, run_cli, fake_pblat):
     run_cli(["evaluate", "-i", dataset["baits"], "-r", dataset["reference"], "-o", out, "--offline-plots"])
     pages = sorted((out / "interactive_plots").glob("*.html"))
     assert len(pages) == 4
+    bundle = out / "interactive_plots" / "plotly.min.js"
+    assert bundle.stat().st_size > 1_000_000
     for page in pages:
-        assert not CDN_SCRIPT.search(page.read_text()), page.name
+        html = page.read_text()
+        assert not CDN_SCRIPT.search(html), page.name
+        assert 'src="plotly.min.js"' in html, page.name
+        assert len(html) < bundle.stat().st_size, page.name
 
 
 def test_interactive_plots_use_the_cdn_by_default(tmp_path):

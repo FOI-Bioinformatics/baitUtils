@@ -60,6 +60,26 @@ def test_map_pblat_identity_spellings(dataset, tmp_path, run_cli, fake_pblat, sp
     assert "-minIdentity=85.0" in log.read_text().split()
 
 
+def test_map_pblat_identity_config_key(dataset, tmp_path, run_cli, fake_pblat):
+    log = _record_pblat_args(fake_pblat, tmp_path)
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"map": {"pblat_min_identity": 95}}))
+    run_cli(["--config", config, "map", "-i", dataset["baits"], "-r", dataset["reference"],
+             "-o", tmp_path / "out", "--filter-identity", "95"])
+    assert "-minIdentity=95.0" in log.read_text().split()
+
+
+def test_map_identity_above_filter_identity(dataset, tmp_path, run_cli, capsys, fake_pblat):
+    with pytest.raises(SystemExit) as exit_info:
+        run_cli(["map", "-i", dataset["baits"], "-r", dataset["reference"], "-o", tmp_path / "out",
+                 "--min-identity", "95"])
+    assert exit_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "--filter-identity (90) must be >= --min-identity (95) with pblat" in err
+    assert "Traceback" not in err and "Sequence mapping failed" not in err
+    assert not (tmp_path / "out").exists()
+
+
 def test_minimap2_warning_names_the_option(dataset, tmp_path, run_cli, fake_minimap2, capsys):
     run_cli(["map", "-i", dataset["baits"], "-r", dataset["reference"], "-o", tmp_path / "out",
              "--mapper", "minimap2", "--min-identity", "85"])

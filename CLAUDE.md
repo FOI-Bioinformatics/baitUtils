@@ -295,7 +295,8 @@ baitUtils compare -r reference.fasta -o results/ \
 - argparse value types in `cli_utils.py` (`percent`, `positive_int`, `non_negative_int`)
 - `stats`, `plot`, `evaluate` and `compare` check that their input files exist
   before starting; `map` fails when the mapper reads them, `check` and `fill`
-  when they are read (`fill` checks `--baits` and output path collisions first)
+  when they are read (`check` and `fill` check output path collisions first;
+  `fill` also `--baits`)
 - `--targets` and `--groups` are read, and `--background` is checked to exist,
   before mapping, so that a bad file stops the run early
 

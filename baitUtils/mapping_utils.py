@@ -21,6 +21,8 @@ from pathlib import Path
 import pandas as pd
 from Bio import SeqIO
 
+from baitUtils.cli_utils import InputError
+
 
 PSL_HEADER_PREFIXES = ("psLayout", "match", "-", "#", "no matches")
 
@@ -672,15 +674,19 @@ def create_output_directory(directory: str) -> None:
         logging.info(f"Output directory already exists: {directory}")
 
 
-def validate_identity_parameters(min_identity: int, filter_identity: int) -> None:
+def validate_identity_parameters(min_identity: float, filter_identity: float) -> None:
     """
     Validate that identity parameters are consistent.
     
     Args:
-        min_identity: Minimum identity for mapping
-        filter_identity: Minimum identity for filtering
+        min_identity: Minimum identity for mapping (map --min-identity)
+        filter_identity: Minimum identity for filtering (map --filter-identity)
+
+    Raises:
+        InputError: The filter identity is below the mapping identity
     """
     if filter_identity < min_identity:
-        raise ValueError(
-            f"filter_identity ({filter_identity}) must be >= min_identity ({min_identity})"
+        raise InputError(
+            f"--filter-identity ({filter_identity:g}) must be >= "
+            f"--min-identity ({min_identity:g}) with pblat"
         )

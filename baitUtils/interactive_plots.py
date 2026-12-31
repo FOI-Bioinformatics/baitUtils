@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 import plotly.graph_objects as go
+from plotly.offline import get_plotlyjs
 from plotly.subplots import make_subplots
 
 from baitUtils import design
@@ -78,7 +79,7 @@ class InteractivePlotter:
             reference_analysis: Output of ReferenceAnalyzer.analyze
             output_dir: Directory that receives the interactive_plots/ folder
             coverage_arrays: Per-reference depth arrays for the profile
-            offline_plots: Embed plotly.js in the written pages instead of loading it from a CDN
+            offline_plots: Load plotly.js from one plotly.min.js written next to the pages instead of from a CDN
         """
         self.coverage_stats = coverage_stats or {}
         self.gap_analysis = gap_analysis or {}
@@ -90,6 +91,9 @@ class InteractivePlotter:
         self.plots_dir = self.output_dir / "interactive_plots"
         self.plots_dir.mkdir(parents=True, exist_ok=True)
         self.default_config = dict(PLOTLY_CONFIG)
+        if offline_plots:
+            # Written here, because plotly keeps a file left by an earlier run
+            (self.plots_dir / "plotly.min.js").write_text(get_plotlyjs(), encoding="utf-8")
 
     # ----------------------------------------------------------- helpers
     @property
@@ -102,7 +106,7 @@ class InteractivePlotter:
 
     def _write(self, fig, name: str) -> str:
         path = self.plots_dir / name
-        fig.write_html(str(path), config=self.default_config, include_plotlyjs=True if self.offline_plots else "cdn")
+        fig.write_html(str(path), config=self.default_config, include_plotlyjs="directory" if self.offline_plots else "cdn")
         logging.info(f"Interactive figure saved: {path}")
         return str(path)
 
