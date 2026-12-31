@@ -6,7 +6,7 @@ import time
 import numpy as np
 import pytest
 
-from baitUtils.coverage_engine import OligoMapping
+from baitUtils.coverage_engine import OligoMapping, depth_arrays
 from baitUtils.gap_filling_algorithm import (
     SelectionResult, _group_by_bait, _own_overlaps, select_baits)
 
@@ -58,7 +58,7 @@ def test_single_gap_needs_nine_baits(m):
 
 def test_depth_two_reaches_two_everywhere(m_double):
     r = select_baits(m_double, L, min_coverage=2, spacing=0)
-    assert r.depth["chr"].min() >= 2 and len(r.selected) <= 19
+    assert r.depth["chr"].min() >= 2 and len(r.selected) == 19
     assert r.uncovered_bases == 0 and r.stop_reason == "complete"
 
 
@@ -70,8 +70,8 @@ def test_fractional_min_coverage_counts_depth_one_as_uncovered(m_double):
 def test_spacing_respected(m):
     r = select_baits(m, L, spacing=200)
     starts = sorted(start_of(r, b, m) for b in r.selected)
-    assert len(starts) > 1
-    assert all(b - a >= 200 for a, b in zip(starts, starts[1:]))
+    assert starts == [0, 200, 400, 600, 800]
+    assert r.uncovered_bases == 400
 
 
 def test_budget_stops_selection(m):
@@ -230,12 +230,16 @@ def test_input_order_does_not_change_result(m):
             == select_baits(shuffled(m), L, spacing=200).selected)
 
 
-def test_scaling_audit_case_under_five_seconds():
-    # 2 Mb reference, 20k random 120 bp candidates (seed 1)
+def scaling_case():
+    """2 Mb reference, 20k random 120 bp candidates (seed 1)."""
     rng = np.random.default_rng(1)
     starts = rng.integers(0, 2_000_000 - 120, size=20_000)
-    m_big = {"chr": [OligoMapping(f"r{i:05d}", "chr", int(s), int(s) + 120)
-                     for i, s in enumerate(starts)]}
+    return {"chr": [OligoMapping(f"r{i:05d}", "chr", int(s), int(s) + 120)
+                    for i, s in enumerate(starts)]}
+
+
+def test_scaling_audit_case_under_five_seconds():
+    m_big = scaling_case()
     t = time.perf_counter()
     r = select_baits(m_big, {"chr": 2_000_000}, spacing=30)
     elapsed = time.perf_counter() - t
@@ -243,6 +247,14 @@ def test_scaling_audit_case_under_five_seconds():
           f"{r.uncovered_bases} uncovered bases")
     assert elapsed < 5.0
     assert r.stop_reason == "no_gain" and len(r.selected) > 0
+
+
+def test_scaling_case_closes_every_coverable_base():
+    m_big = scaling_case()
+    r = select_baits(m_big, {"chr": 2_000_000}, spacing=0)
+    all_candidates = depth_arrays(m_big["chr"], {"chr": 2_000_000})["chr"]
+    assert r.uncovered_bases == int((all_candidates == 0).sum())
+    assert r.stop_reason == "no_gain"
 
 
 def test_gc_tie_break_counts_acgt_only():

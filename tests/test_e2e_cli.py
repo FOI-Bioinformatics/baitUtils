@@ -162,10 +162,8 @@ class TestCheck:
         rows = [line.split() for line in uncovered.read_text().splitlines()
                 if line.strip() and not line.lower().startswith(("reference", "chrom", "#"))]
         regions = {(r[0], int(r[1]), int(r[2])) for r in rows}
-        assert dataset["expected"]["hole"] in regions
         # Tails beyond the last mapped bait are reported because sizes come from the FASTA
-        assert ("chrA", 2940, 3000) in regions
-        assert ("chrB", 1920, 2000) in regions
+        assert regions == {("chrA", 1080, 1380), ("chrA", 2940, 3000), ("chrB", 1920, 2000)}
 
     def test_check_strand_filter(self, dataset, tmp_path, run_cli, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -180,10 +178,7 @@ class TestCheck:
         uncovered = tmp_path / "uncovered.txt"
         run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
                  "--min-coverage", "1", "--longest-uncovered-out", uncovered])
-        regions = _regions(uncovered)
-        assert dataset["expected"]["hole"] in regions
-        assert ("chrA", 2940, 3000) in regions
-        assert ("chrB", 1920, 2000) in regions
+        assert _regions(uncovered) == {("chrA", 1080, 1380), ("chrA", 2940, 3000), ("chrB", 1920, 2000)}
 
     def test_check_coverage_out_rows(self, dataset, tmp_path, run_cli, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -234,8 +229,9 @@ class TestCheck:
         run_cli(["check", "--alignments", dataset["psl"], "--reference", dataset["reference"],
                  "--min-coverage", "1", "--longest-uncovered-out", tmp_path / "u.txt",
                  "--uncovered-fasta", fa, "--n-split-fasta", nfa])
-        assert fa.read_text().startswith(">")
-        assert nfa.read_text().startswith(">")
+        assert fa.read_text().count(">") == 3
+        # only the 300 bp hole reaches --min-oligo-length (120)
+        assert nfa.read_text().count(">") == 1
 
     def test_check_uncovered_fasta_without_n_split(self, dataset, tmp_path, run_cli, monkeypatch):
         """F-24 stays fixed on the engine: --uncovered-fasta alone writes the FASTA."""
@@ -260,7 +256,7 @@ class TestFill:
         run_cli(["fill", "--psl", dataset["psl"], "--reference", dataset["reference"],
                  "--output", selected, "--min_contribution", "1"])
         assert selected.exists()
-        assert len(selected.read_text().split()) > 0
+        assert len(selected.read_text().split()) == 39
         mappings = pd.read_csv(tmp_path / "selected_mappings.tsv", sep="\t")
         assert set(mappings.columns) == {"oligo_id", "reference", "start", "end"}
         assert set(mappings["oligo_id"]) == set(selected.read_text().split())
@@ -274,7 +270,7 @@ class TestFill:
         assert _regions(tmp_path / "unc.tsv") == {
             ("chrA", 1080, 1380), ("chrA", 2940, 3000), ("chrB", 1920, 2000)}
         assert "L_00" not in _ids(sel)  # identity 83 % < 90 %
-        assert len(_ids(sel)) <= 39
+        assert len(_ids(sel)) == 39
         assert _ids(sel) == sorted(_ids(sel))
 
     def test_fill_mappings_table_lists_all_loci(self, dataset, tmp_path, run_cli):

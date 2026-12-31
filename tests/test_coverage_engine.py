@@ -34,8 +34,7 @@ def test_fixture_depth_matches_hand_counts(dataset):
     depth = depth_arrays(chain.from_iterable(mappings_from_hits(hits, lengths).values()), lengths)
     assert {k: int((v > 0).sum()) for k, v in depth.items()} == dataset["expected"]["covered"]
     unc, total = uncovered_regions(depth, 1)
-    assert dataset["expected"]["hole"][1:] in unc["chrA"]
-    assert (2940, 3000) in unc["chrA"] and (1920, 2000) in unc["chrB"]
+    assert unc == {"chrA": [(1080, 1380), (2940, 3000)], "chrB": [(1920, 2000)]}
     assert total == 3000 + 2000 - 2640 - 1920
 
 
