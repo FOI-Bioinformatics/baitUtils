@@ -35,7 +35,7 @@ def test_screen_counts_hits_per_bait(dataset, tmp_path, fake_pblat_background):
     assert list(df["oligo_id"]) == list(dataset["bait_seqs"])
     table = df.set_index("oligo_id")
     assert table.loc["A_00", "background_hits"] == 2
-    assert table.loc["A_00", "background_best_identity"] == pytest.approx(99.17)
+    assert table.loc["A_00", "background_best_identity"] == pytest.approx(99.2)
     assert table.loc["A_00", "background_best_target"] == "bg1"
     assert table.loc["B_00", "background_hits"] == 0   # 70 % < 80 %
     assert pd.isna(table.loc["B_00", "background_best_identity"])
@@ -138,7 +138,7 @@ def test_evaluate_background_block(dataset, tmp_path, run_cli, fake_pblat_backgr
     assert (out / "intermediates" / "background.psl").exists()
     report = (out / "coverage_evaluation_report.html").read_text()
     section = report.split('id="background"')[1].split("</section>")[0]
-    assert "A_00" in section and "99.17" in section and "B_00" not in section
+    assert "A_00" in section and "99.20" in section and "B_00" not in section
     assert "not proof of off-target capture" in section
 
 

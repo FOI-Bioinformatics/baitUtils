@@ -53,7 +53,7 @@ class SequenceMappingProcessor:
         # Mapper-specific options and their defaults
         resolve_mapper_options(args)
         if args.mapper == 'pblat':
-            validate_identity_parameters(args.min_identity, args.filter_identity)
+            validate_identity_parameters(args.pblat_min_identity, args.filter_identity)
         
         # Background options are checked before any output is written
         if args.background is not None:
@@ -112,7 +112,7 @@ class SequenceMappingProcessor:
             args.threads,
             args.min_match,
             args.min_score,
-            args.min_identity,
+            args.pblat_min_identity,
             args.minimap2_preset
         )
     
@@ -209,7 +209,12 @@ class SequenceMappingProcessor:
 
 
 
-PBLAT_DEFAULTS = {'min_match': 2, 'min_score': 30, 'min_identity': 90.0}
+# destination name -> (option, default)
+PBLAT_DEFAULTS = {
+    'min_match': ('--min-match', 2),
+    'min_score': ('--min-score', 30),
+    'pblat_min_identity': ('--min-identity', 90.0),
+}
 MINIMAP2_DEFAULT_PRESET = 'sr'
 
 
@@ -223,12 +228,12 @@ def resolve_mapper_options(args) -> None:
             logging.warning("--minimap2-preset has no effect with --mapper pblat")
         args.minimap2_preset = MINIMAP2_DEFAULT_PRESET
     else:
-        given = [f"--{key.replace('_', '-')}" for key in PBLAT_DEFAULTS if getattr(args, key) is not None]
+        given = [option for key, (option, _) in PBLAT_DEFAULTS.items() if getattr(args, key) is not None]
         if given:
             logging.warning(f"{', '.join(given)} apply to pblat only and have no effect with --mapper minimap2")
         if args.minimap2_preset is None:
             args.minimap2_preset = MINIMAP2_DEFAULT_PRESET
-    for key, default in PBLAT_DEFAULTS.items():
+    for key, (_, default) in PBLAT_DEFAULTS.items():
         if getattr(args, key) is None:
             setattr(args, key, default)
 
@@ -260,8 +265,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                  help='pblat -minMatch, number of tile matches (default: 2)')
     add_argument(parser, '--min-score', dest='min_score', type=int, default=None, aliases=('--minScore',),
                  help='pblat -minScore (default: 30)')
-    add_argument(parser, '--min-identity', dest='min_identity', type=percent, default=None,
-                 aliases=('--minIdentity',),
+    add_argument(parser, '--min-identity', dest='pblat_min_identity', metavar='MIN_IDENTITY',
+                 type=percent, default=None, aliases=('--minIdentity',),
                  help='pblat -minIdentity, percent 0-100 (default: 90)')
     
     # Filtering parameters

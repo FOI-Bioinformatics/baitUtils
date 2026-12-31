@@ -35,7 +35,7 @@ class TestParsePafLine:
     def test_mismatches_from_nm(self):
         hit = parse_paf_line(MISMATCH)
         assert hit.mismatches == 20
-        assert hit.identity == pytest.approx(100 - 1000 * 20 / 120 / 10)
+        assert hit.identity == pytest.approx(83.4)
 
     def test_target_insert_gives_two_blocks(self):
         hit = parse_paf_line(T_INSERT)

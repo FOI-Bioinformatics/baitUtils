@@ -1,7 +1,7 @@
 """Coverage at several identity levels (evaluate --identity-tiers).
 
 Expected values from the fixture in conftest.py: 39 baits pass >= 90 % and
-100 bp (38 tiles and G_00, all at 100 % identity), L_00 is at 83.3 %. Covered
+100 bp (38 tiles and G_00, all at 100 % identity), L_00 is at 83.4 %. Covered
 bases are 2640 + 1920 = 4560 of 5000 with or without L_00, which lies inside
 tiled sequence; summed depth is 39 * 120 = 4680, or 40 * 120 = 4800 with L_00.
 """

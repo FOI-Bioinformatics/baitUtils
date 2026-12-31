@@ -16,7 +16,7 @@ Baits (all 120 bp unless noted)
     B_00..B_15   chrB, starts 0, 120, ..., 1800     (16 baits, cover 0-1920)
     tail         chrB 1920-2000 uncovered           (80 bp)
     G_00         chrB 500-630, two blocks of 60 bp with a 10 bp target insert
-    L_00         chrA 500-620 with 20 mismatches    (identity 83.3 %)
+    L_00         chrA 500-620 with 20 mismatches    (milliBad 166, identity 83.4 %)
     U_00..U_02   random, no PSL row                 (unmapped)
 
 Totals

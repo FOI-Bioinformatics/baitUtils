@@ -20,11 +20,19 @@ from Bio.Align import PairwiseAligner
 try:
     import RNA  # ViennaRNA package for MFE calculation
     HAS_VIENNA_RNA = True
-    # Load DNA nearest-neighbour parameters (Mathews 2004) once. ViennaRNA
-    # defaults to RNA parameters, which are not appropriate for DNA baits.
-    RNA.params_load_DNA_Mathews2004()
 except ImportError:
     HAS_VIENNA_RNA = False
+
+if HAS_VIENNA_RNA:
+    try:
+        # Load DNA nearest-neighbour parameters (Mathews 2004) once. ViennaRNA
+        # defaults to RNA parameters, which are not appropriate for DNA baits.
+        RNA.params_load_DNA_Mathews2004()
+    except Exception as e:
+        HAS_VIENNA_RNA = False
+        logging.getLogger(__name__).warning(
+            f"ViennaRNA DNA parameters could not be loaded ({e}); "
+            "hairpin and self-dimer energies are not computed")
 
 
 class SequenceAnalyzer:
@@ -142,6 +150,8 @@ class SequenceAnalyzer:
             Alignment score or 'NA' if calculation fails
         """
         try:
+            # the aligner compares characters, so case (masking) is removed
+            sequence = sequence.upper()
             seq_obj = Seq.Seq(sequence)
             reverse_complement = str(seq_obj.reverse_complement())
             

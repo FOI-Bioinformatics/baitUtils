@@ -151,9 +151,11 @@ class TestCliOptions:
         assert err.count(f"{canonical} has no effect since 0.7.0 and will be removed in 1.0") == 1
         assert err.count("has no effect since") == 1
 
-    def test_fill_prefix_uses_canonical_name(self, dataset, tmp_path, run_cli, capsys):
-        run_cli(_fill_argv(dataset, "--output", tmp_path / "s.txt", "--max-pa", "3"))
-        assert "--max-passes has no effect" in capsys.readouterr().err
+    def test_fill_abbreviation_refused(self, dataset, tmp_path, run_cli, capsys):
+        with pytest.raises(SystemExit) as error:
+            run_cli(_fill_argv(dataset, "--output", tmp_path / "s.txt", "--max-pa", "3"))
+        assert error.value.code == 2
+        assert "unrecognized arguments: --max-pa" in capsys.readouterr().err
 
     def test_spacing_default_is_zero(self):
         from baitUtils.gap_filling import add_arguments

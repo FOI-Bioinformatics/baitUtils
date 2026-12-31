@@ -2,7 +2,7 @@
 
 Expected values from the fixture in conftest.py: with the default filters
 (identity >= 90 %, length >= 100) chrA is covered at depth 1 on 0-1080 and
-1380-2940; L_00 (83.3 %) is filtered out. The target chrA 980-1380 therefore
+1380-2940; L_00 (83.4 %) is filtered out. The target chrA 980-1380 therefore
 holds 100 covered bases (980-1080, depth 1) and the 300 bp hole (1080-1380):
 breadth 100 / 400 = 25 %, mean depth 100 / 400 = 0.25, one gap of 300 bp. The
 subset leaves chrA 1080-1860 uncovered, so the same target has the same

@@ -37,10 +37,9 @@ class PlotFileHandler:
         """
         logging.info(f"Reading parameters file: {filename}")
         try:
-            if filename.endswith('.gz'):
-                df = pd.read_csv(filename, sep='\t', compression='gzip')
-            else:
-                df = pd.read_csv(filename, sep='\t')
+            # IDs are text: numeric IDs would otherwise be plotted as a column
+            # (read_csv infers gzip from the .gz suffix)
+            df = pd.read_csv(filename, sep='\t', dtype={'sequence_id': str})
             logging.info(f"Parameters file contains {len(df)} records.")
             return df
         except Exception as e:

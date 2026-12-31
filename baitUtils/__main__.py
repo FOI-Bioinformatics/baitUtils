@@ -46,7 +46,7 @@ def build_parser() -> Tuple[argparse.ArgumentParser, Dict[str, argparse.Argument
     subparsers = parser.add_subparsers(dest="command")
     commands = {}
     for name, help_text, add_args, run in COMMANDS:
-        sub = subparsers.add_parser(name, help=help_text)
+        sub = subparsers.add_parser(name, help=help_text, allow_abbrev=False)
         add_args(sub)
         sub.set_defaults(func=run)
         commands[name] = sub

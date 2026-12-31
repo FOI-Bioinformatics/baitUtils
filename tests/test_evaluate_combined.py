@@ -2,7 +2,7 @@
 
 Expected values from the fixture in conftest.py (see test_identity_tiers.py,
 test_targets.py, test_groups.py and test_background.py): 39 baits pass 95 %
-identity and 40 pass 80 % (L_00 at 83.3 %); the target chrA 980-1380 has 400
+identity and 40 pass 80 % (L_00 at 83.4 %); the target chrA 980-1380 has 400
 bases, 25 % breadth and one gap of 300 bp; chrA (group g1) is covered 88 % and
 chrB (ungrouped) 96 %; one of the 43 baits (A_00) has a background hit at the
 default 80 % identity and 60 bases.

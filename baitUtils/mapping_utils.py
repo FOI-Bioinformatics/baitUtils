@@ -67,18 +67,19 @@ class PSLHit:
             return [(self.t_start, self.t_end)]
         return [(ts, ts + size) for ts, size in zip(self.t_starts, self.block_sizes)]
 
-    def milli_bad(self, is_mrna: bool = True) -> float:
+    def milli_bad(self, is_mrna: bool = True) -> int:
         """
         BLAT's pslCalcMilliBad: mismatches per thousand aligned bases,
         penalising query inserts and (unless is_mrna) target inserts and
-        alignment size differences. pblat applies -minIdentity with
+        alignment size differences. The result is truncated to an integer,
+        as in BLAT's C arithmetic. pblat applies -minIdentity with
         is_mrna=True, so that is the default here.
         """
         q_ali = self.q_end - self.q_start
         t_ali = self.t_end - self.t_start
         ali_size = min(q_ali, t_ali)
         if ali_size <= 0:
-            return 0.0
+            return 0
         size_dif = q_ali - t_ali
         if size_dif < 0:
             size_dif = 0 if is_mrna else -size_dif
@@ -87,14 +88,15 @@ class PSLHit:
             insert_factor += self.t_num_insert
         total = self.matches + self.rep_matches + self.mismatches
         if total == 0:
-            return 0.0
+            return 0
         penalty = self.mismatches + insert_factor + round(3 * math.log(1 + size_dif))
-        return 1000.0 * penalty / total
+        return 1000 * penalty // total
 
     @property
     def identity(self) -> float:
         """Percent identity as BLAT reports it (100 - milliBad / 10)."""
-        return 100.0 - self.milli_bad() / 10.0
+        # one division, so that the value equals a threshold written as a decimal
+        return (1000 - self.milli_bad()) / 10.0
 
 
 def _int_list(text: str) -> List[int]:
@@ -494,11 +496,13 @@ class PblatRunner:
 
 
 class PSLParser:
-    last_hit_table = None  # hit table from the most recent parse_psl_file call
     """Parses PSL files and extracts mapping information."""
     
-    @staticmethod
+    def __init__(self):
+        self.last_hit_table = None  # hit table from the last parse_psl_file call
+    
     def parse_psl_file(
+        self,
         psl_file: str,
         min_identity: float = 90.0,
         min_match_count: int = 0,
@@ -523,11 +527,11 @@ class PSLParser:
             kept.append(hit)
             if filtered_output:
                 filtered_hits.append(hit.line)
-        PSLParser.last_hit_table = build_hit_table(kept)
+        self.last_hit_table = build_hit_table(kept)
 
         if filtered_output:
             header_lines = read_psl_header(psl_file) if alignment_format(psl_file) == "psl" else []
-            PSLParser._write_filtered_psl(filtered_output, header_lines, filtered_hits)
+            self._write_filtered_psl(filtered_output, header_lines, filtered_hits)
             logging.info(f"Wrote {len(filtered_hits)} filtered hits to {filtered_output}")
 
         return mapped_sequences

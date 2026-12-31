@@ -165,7 +165,7 @@ class TestMapperOptions:
         with caplog.at_level(logging.WARNING):
             resolve_mapper_options(args)
         assert "--minimap2-preset has no effect" in caplog.text
-        assert (args.min_match, args.min_score, args.min_identity) == (2, 30, 90.0)
+        assert (args.min_match, args.min_score, args.pblat_min_identity) == (2, 30, 90.0)
 
     def test_no_warning_for_matching_mapper(self, caplog):
         args = self._args("--mapper", "minimap2", "--minimap2-preset", "map-ont")

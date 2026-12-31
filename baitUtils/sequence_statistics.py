@@ -273,13 +273,13 @@ class SequenceStatsCalculator:
         stats_file = output_dir / "sequence_statistics.tsv"
         self._export_tsv(results, stats_file)
         
-        # Export filtered sequences if requested
+        # Export filtered sequences if requested; written even when nothing
+        # passes, so that a file from an earlier run is not left in place
         if save_filtered:
             kept_sequences = [r for r in results if r.get('kept', False)]
-            if kept_sequences:
-                filtered_file = output_dir / "filtered_sequences.fasta"
-                self._export_fasta(kept_sequences, filtered_file)
-                logging.info(f"Saved {len(kept_sequences)} filtered sequences to {filtered_file}")
+            filtered_file = output_dir / "filtered_sequences.fasta"
+            self._export_fasta(kept_sequences, filtered_file)
+            logging.info(f"Saved {len(kept_sequences)} filtered sequences to {filtered_file}")
         
         # Export summary
         summary_file = output_dir / "summary.txt"
@@ -288,17 +288,17 @@ class SequenceStatsCalculator:
         logging.info(f"Results exported to {output_dir}")
     
     def _export_tsv(self, results: List[Dict[str, Any]], output_file: Path) -> None:
-        """Export results to TSV file."""
-        if not results:
-            return
-        
+        """Export results to TSV file (the header only when there are no results)."""
         # Get all keys (excluding original_sequence and homopolymer_details)
         exclude_keys = {'original_sequence', 'homopolymer_details'}
         all_keys = set()
         for result in results:
-            all_keys.update(k for k in result.keys() if k not in exclude_keys)
+            all_keys.update(result)
+        if not results:
+            # The columns of a run with records
+            all_keys.update(self.analyzer.analyze_sequence('A'), ('kept', 'duplicate_of'))
         
-        header = sorted(all_keys)
+        header = sorted(all_keys - exclude_keys)
         
         with open(output_file, 'w') as f:
             # Write header
@@ -324,9 +324,6 @@ class SequenceStatsCalculator:
     
     def _export_summary(self, results: List[Dict[str, Any]], output_file: Path) -> None:
         """Export summary statistics."""
-        if not results:
-            return
-        
         total_sequences = len(results)
         kept_sequences = len([r for r in results if r.get('kept', True)])
         filtered_out = total_sequences - kept_sequences
@@ -440,7 +437,8 @@ def main(args) -> None:
         sys.exit(1)
     if (args.min_hairpin_dg is not None or args.min_dimer_dg is not None) and not sequence_analysis.HAS_VIENNA_RNA:
         raise InputError("--min-hairpin-dg and --min-dimer-dg need ViennaRNA (Python module RNA), which is "
-                         "not installed; install it (conda install -c bioconda viennarna) or drop these filters")
+                         "not available (not installed, or its DNA parameters failed to load); "
+                         "install it (conda install -c bioconda viennarna) or drop these filters")
     
     # Initialize filter
     seq_filter = SequenceFilter(
@@ -476,6 +474,8 @@ def main(args) -> None:
         sample_size=args.sample,
         remove_duplicates=args.remove_duplicates
     )
+    if not results:
+        logging.warning(f"No sequences read from {args.input}")
     
     # Export results
     calculator.export_results(results, Path(args.outdir), save_filtered=args.filter)

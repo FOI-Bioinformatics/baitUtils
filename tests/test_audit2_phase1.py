@@ -118,7 +118,7 @@ class TestPslLayoutHeader:
         from baitUtils.mapping_utils import PSLParser
         path = self._with_header(dataset, tmp_path)
         out = tmp_path / "filtered.psl"
-        PSLParser.parse_psl_file(str(path), min_identity=90.0, filtered_output=str(out))
+        PSLParser().parse_psl_file(str(path), min_identity=90.0, filtered_output=str(out))
         lines = out.read_text().splitlines()
         assert "\n".join(lines[:5]) + "\n" == PSLAYOUT_HEADER
         assert lines[5].split("\t")[0].isdigit()

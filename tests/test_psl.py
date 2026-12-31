@@ -45,7 +45,7 @@ class TestIdentity:
         assert parse_psl_line(PERFECT).identity == pytest.approx(100.0)
 
     def test_mismatches_reduce_identity(self):
-        assert parse_psl_line(MISMATCH).identity == pytest.approx(100 - 1000 * 20 / 120 / 10)
+        assert parse_psl_line(MISMATCH).identity == pytest.approx(83.4)
 
     def test_target_insert_not_penalised_for_mrna_mode(self):
         hit = parse_psl_line(T_INSERT)
@@ -54,10 +54,9 @@ class TestIdentity:
 
     def test_query_insert_is_penalised(self):
         hit = parse_psl_line(Q_INSERT)
-        # milliBad = 1000 * (0 mismatches + 1 insert + round(3 * ln(1 + 10))) / 110
-        expected = 1000.0 * (1 + round(3 * __import__("math").log(11))) / 110
-        assert hit.milli_bad() == pytest.approx(expected)
-        assert hit.identity == pytest.approx(100 - expected / 10)
+        # milliBad = 1000 * (0 mismatches + 1 insert + round(3 * ln(1 + 10))) // 110 = 72
+        assert hit.milli_bad() == 72
+        assert hit.identity == pytest.approx(92.8)
 
 
 class TestParseFile:
@@ -82,7 +81,7 @@ class TestPSLParserMappedIds:
         psl = tmp_path / "hits.psl"
         psl.write_text("psLayout version 3\n\n" + "\n".join([PERFECT, MISMATCH, PARTIAL]) + "\n")
         out = tmp_path / "filtered.psl"
-        mapped = PSLParser.parse_psl_file(str(psl), min_identity=90, min_match_count=0,
+        mapped = PSLParser().parse_psl_file(str(psl), min_identity=90, min_match_count=0,
                                           filtered_output=str(out), min_length=100)
         assert mapped == {"b0"}
         text = out.read_text()
@@ -101,7 +100,7 @@ class TestHitTable:
         b0 = table.set_index("oligo_id").loc["b0"]
         assert b0["n_hits"] == 2 and b0["n_targets"] == 2
         assert b0["best_identity"] == 100.0
-        assert b0["second_best_identity"] == pytest.approx(100 - 1000 * 10 / 120 / 10, abs=0.01)
+        assert b0["second_best_identity"] == pytest.approx(91.7)
         assert (b0["best_target"], b0["best_start"], b0["best_end"], b0["best_strand"]) == ("chrA", 0, 120, "+")
         g = table.set_index("oligo_id").loc["G"]
         assert g["n_hits"] == 1 and g["second_best_identity"] != g["second_best_identity"]  # NaN
