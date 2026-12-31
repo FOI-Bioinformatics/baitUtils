@@ -258,7 +258,8 @@ class PlotGenerator:
         plt.title('PCA Scores Plot')
         plt.xlabel(f'PC1 ({pca.explained_variance_ratio_[0]*100:.2f}%)')
         plt.ylabel(f'PC2 ({pca.explained_variance_ratio_[1]*100:.2f}%)')
-        plt.legend(title=color_col if color_col else None)
+        if color_col:
+            plt.legend(title=color_col)
         plt.tight_layout()
         filename_scores = os.path.join(outdir, f'pca_scores_plot.{file_format}')
         plt.savefig(filename_scores)
