@@ -80,7 +80,7 @@ class TestLogging:
 class TestVersionsRecord:
     def test_tool_versions_has_core_entries(self):
         versions = tool_versions()
-        for key in ("baitUtils", "python", "numpy", "pandas", "scipy", "biopython", "pblat", "minimap2", "bedtools"):
+        for key in ("baitUtils", "python", "numpy", "pandas", "scipy", "biopython", "pblat", "minimap2"):
             assert key in versions
         assert versions["baitUtils"]
 

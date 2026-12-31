@@ -33,7 +33,7 @@ def to_jsonable(value: Any) -> Any:
     if isinstance(value, pd.DataFrame):
         return to_jsonable(value.to_dict(orient='records'))
     if isinstance(value, np.ndarray):
-        return value.tolist()
+        return to_jsonable(value.tolist())
     if isinstance(value, (np.integer,)):
         return int(value)
     if isinstance(value, (np.floating,)):
@@ -83,7 +83,6 @@ def tool_versions() -> Dict[str, Optional[str]]:
         versions["viennarna"] = None
     versions["pblat"] = _first_line(["pblat"]) if shutil.which("pblat") else None
     versions["minimap2"] = _first_line(["minimap2", "--version"]) if shutil.which("minimap2") else None
-    versions["bedtools"] = _first_line(["bedtools", "--version"]) if shutil.which("bedtools") else None
     return versions
 
 

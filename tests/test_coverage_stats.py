@@ -357,9 +357,9 @@ class TestEdgeCases(unittest.TestCase):
         analyzer = CoverageAnalyzer(psl_file, ref_file)
         stats = analyzer.analyze()
         
-        # Should handle missing references gracefully
-        # Mapping will be recorded but won't contribute to coverage arrays
-        self.assertEqual(stats['total_mappings'], 1)
+        # The hit is off the reference: it is skipped and the bait is not counted
+        self.assertEqual(stats['total_mappings'], 0)
+        self.assertEqual(stats['mapped_oligos'], 0)
 
 
 if __name__ == '__main__':

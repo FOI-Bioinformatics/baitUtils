@@ -203,12 +203,21 @@ class ReferenceAnalyzer:
                     "mean_depth": float(np.nanmean(pooled["mean_depth"][sel])),
                 })
 
+        # a rho is NaN when the feature or the coverage is the same in all windows
+        computed = any(np.isfinite(entry[f"rho_{target}"])
+                       for entry in features.values() for target in ("breadth", "mean_depth"))
         self.coverage_correlations = {
-            "applicable": n >= 3,
+            "applicable": computed,
             "method": "Spearman rank correlation across windows",
             "windows": n, "window_size": self.window_size,
             "features": features, "breadth_by_gc": gc_bins,
         }
+        if not computed:
+            reason = ("fewer than 3 assessable windows" if n < 3
+                      else "coverage or every feature is constant across windows")
+            self.coverage_correlations["reason"] = reason
+            logging.info(f"Coverage correlations not applicable: {reason}")
+            return
         logging.info(f"Coverage-feature correlations computed over {n} windows")
 
     # ------------------------------------------------------------ challenging

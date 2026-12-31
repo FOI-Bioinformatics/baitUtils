@@ -215,17 +215,28 @@ class CoverageAnalyzer:
             raise
     
     def _parse_psl_file(self) -> None:
-        """Parse the PSL file and keep hits passing the identity and length filters."""
+        """
+        Parse the PSL file and keep hits passing the identity and length filters.
+
+        Hits on references absent from the reference FASTA are dropped before
+        anything is counted, with one warning.
+        """
         total = 0
+        off_reference = 0
         kept_hits = []
         tier_hits = []
         lowest_tier = min(self.identity_tiers, default=None)
         wanted_strand = {"plus": "+", "minus": "-"}.get(self.strand)
+        lowest_used = self.min_identity if lowest_tier is None else min(lowest_tier, self.min_identity)
         for hit in parse_alignments(self.psl_file):
             total += 1
             if wanted_strand is not None and hit.strand != wanted_strand:
                 continue
             if hit.aligned_length < self.min_length:
+                continue
+            # without loaded sequences there is nothing to check the names against
+            if self.reference_sequences and hit.t_name not in self.reference_sequences:
+                off_reference += hit.identity >= lowest_used
                 continue
             if lowest_tier is not None and hit.identity >= lowest_tier:
                 tier_hits.append(hit)
@@ -247,6 +258,9 @@ class CoverageAnalyzer:
         self._tier_hits = tier_hits
         self.hit_table = build_hit_table(kept_hits)
         logging.info(f"Parsed {len(self.mappings)} valid mappings from {total} total lines")
+        if off_reference:
+            logger.warning(f"Skipped {off_reference} {'hit' if off_reference == 1 else 'hits'} "
+                           f"on references not in the reference FASTA")
         
         # Off-target filter: baits with too many passing hits count as unmapped
         if self.max_hits is not None and len(self.hit_table):

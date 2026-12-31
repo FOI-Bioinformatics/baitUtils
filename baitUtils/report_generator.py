@@ -413,7 +413,8 @@ class InteractiveReportGenerator:
     def _create_correlation_tables(self) -> str:
         corr = self.reference_analysis.get('coverage_correlations') or {}
         if not corr.get('applicable'):
-            return f'<p class="note">Feature-coverage correlations not applicable: {_e(corr.get("reason", "too few windows"))}.</p>'
+            note = f'<p class="note">Feature-coverage correlations not applicable: {_e(corr.get("reason", "too few windows"))}.</p>'
+            return note + self._gc_decile_table(corr)
         rows = []
         for name, entry in (corr.get('features') or {}).items():
             cells = [_e(name.replace('_', ' '))]
@@ -427,11 +428,13 @@ class InteractiveReportGenerator:
             f"{corr.get('window_size', 0):,} bp. A negative rho with breadth means that windows high in the feature are "
             f"covered less.",
             ["Feature", "rho (breadth)", "p", "rho (mean depth)", "p"], rows, numeric={1, 2, 3, 4}, css="compact")
+        return table + self._gc_decile_table(corr)
+
+    def _gc_decile_table(self, corr: Dict[str, Any]) -> str:
         gc_rows = [[f"{b['gc_min']}-{b['gc_max']}%", _num(b['windows']), f"{b['mean_breadth']:.1f}", f"{b['mean_depth']:.2f}"]
                    for b in corr.get('breadth_by_gc', []) or []]
-        gc_table = self._table("Window breadth and depth by GC decile.", ["GC", "Windows", "Mean breadth (%)", "Mean depth"],
-                               gc_rows, numeric={1, 2, 3}, css="compact kv") if gc_rows else ""
-        return table + gc_table
+        return self._table("Window breadth and depth by GC decile.", ["GC", "Windows", "Mean breadth (%)", "Mean depth"],
+                           gc_rows, numeric={1, 2, 3}, css="compact kv") if gc_rows else ""
 
     def _create_challenging_windows_table(self) -> str:
         windows = self.reference_analysis.get('challenging_windows') or {}

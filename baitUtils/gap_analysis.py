@@ -4,13 +4,13 @@
 gap_analysis.py
 
 Intelligent gap analysis for oligo set coverage evaluation.
-Analyzes coverage gaps, correlates with reference sequence features,
+Analyzes coverage gaps and their sequence features,
 and provides insights for improving oligo set design.
 """
 
 import logging
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, Any, Optional
 import numpy as np
 import pandas as pd
 from collections import Counter
@@ -68,12 +68,9 @@ class GapAnalyzer:
         self.gap_features = []
         self.analysis_results = {}
     
-    def analyze(self, reference_analysis: Dict[str, Any] = None) -> Dict[str, Any]:
+    def analyze(self) -> Dict[str, Any]:
         """
         Perform comprehensive gap analysis.
-        
-        Args:
-            reference_analysis: Optional reference sequence analysis for enhanced correlations
         
         Returns:
             Dictionary containing gap analysis results
@@ -89,9 +86,6 @@ class GapAnalyzer:
         
         logging.info("Computing gap statistics...")
         self._compute_gap_statistics()
-        
-        logging.info("Correlating gaps with reference features...")
-        self._correlate_with_reference_features(reference_analysis)
         
         logging.info("Generating improvement suggestions...")
         self._generate_suggestions()
@@ -469,169 +463,3 @@ class GapAnalyzer:
             suggestions.append("Gap analysis shows good coverage characteristics.")
         
         self.analysis_results['suggestions'] = suggestions
-    
-    def _correlate_with_reference_features(self, reference_analysis: Dict[str, Any] = None) -> None:
-        """Correlate gap characteristics with reference sequence features."""
-        if not reference_analysis or not self.gap_features:
-            self.analysis_results['reference_correlations'] = {}
-            return
-        
-        ref_features = reference_analysis.get('sequence_features', {})
-        
-        correlations = {
-            'gap_reference_correlations': {},
-            'problematic_region_overlap': {},
-            'feature_driven_gaps': {}
-        }
-        
-        # Analyze correlations for each reference sequence
-        for ref_id in self.reference_sequences.keys():
-            if ref_id not in ref_features:
-                continue
-            
-            ref_seq_features = ref_features[ref_id]
-            ref_gaps = [g for g in self.gaps if g['chromosome'] == ref_id]
-            
-            if not ref_gaps:
-                continue
-            
-            # Calculate gap density relative to reference features
-            gap_density = len(ref_gaps) / ref_seq_features.get('length', 1) * 1000  # per kb
-            
-            ref_correlations = {
-                'gap_count': len(ref_gaps),
-                'gap_density_per_kb': gap_density,
-                'gc_content': ref_seq_features.get('gc_content', 50),
-                'complexity': ref_seq_features.get('shannon_entropy', 1.5),
-                'repeat_content': ref_seq_features.get('repeat_content', 0),
-                'correlation_strength': self._calculate_gap_feature_correlation(ref_gaps, ref_seq_features)
-            }
-            
-            correlations['gap_reference_correlations'][ref_id] = ref_correlations
-        
-        # Identify feature-driven gaps
-        correlations['feature_driven_gaps'] = self._identify_feature_driven_gaps(reference_analysis)
-        
-        # Calculate problematic region overlap
-        correlations['problematic_region_overlap'] = self._calculate_problematic_overlap(reference_analysis)
-        
-        self.analysis_results['reference_correlations'] = correlations
-    
-    def _calculate_gap_feature_correlation(self, gaps: List[Dict], ref_features: Dict[str, Any]) -> float:
-        """Calculate correlation strength between gaps and reference features."""
-        if not gaps:
-            return 0.0
-        
-        # Calculate expected vs actual gap distribution based on features
-        gc_content = ref_features.get('gc_content', 50)
-        complexity = ref_features.get('shannon_entropy', 1.5)
-        repeat_content = ref_features.get('repeat_content', 0)
-        
-        # Expected gap likelihood based on features
-        expected_gap_likelihood = 0.0
-        
-        # Extreme GC increases gap likelihood
-        if gc_content < 30 or gc_content > 70:
-            expected_gap_likelihood += 0.3
-        
-        # Low complexity increases gap likelihood
-        if complexity < 1.0:
-            expected_gap_likelihood += 0.4
-        
-        # High repeat content increases gap likelihood
-        if repeat_content > 20:
-            expected_gap_likelihood += 0.2
-        
-        # Calculate actual gap rate
-        total_gap_length = sum(g['length'] for g in gaps)
-        ref_length = ref_features.get('length', 1)
-        actual_gap_rate = total_gap_length / ref_length
-        
-        # Normalize correlation (0-1 scale)
-        correlation = min(1.0, actual_gap_rate / max(expected_gap_likelihood, 0.1))
-        
-        return correlation
-    
-    def _identify_feature_driven_gaps(self, reference_analysis: Dict[str, Any]) -> Dict[str, List[str]]:
-        """Identify gaps that are likely driven by specific sequence features."""
-        if not self.gap_features:
-            return {}
-        
-        feature_driven = {
-            'extreme_gc_gaps': [],
-            'low_complexity_gaps': [],
-            'repeat_rich_gaps': [],
-            'homopolymer_gaps': [],
-            'masked_region_gaps': []
-        }
-        
-        for gap_feature in self.gap_features:
-            gap_id = f"{gap_feature['chromosome']}:{gap_feature['start']}-{gap_feature['end']}"
-            
-            # Extreme GC content
-            if gap_feature.get('extreme_composition', False):
-                feature_driven['extreme_gc_gaps'].append(gap_id)
-            
-            # Low complexity
-            if gap_feature.get('complexity', 2.0) < 1.0:
-                feature_driven['low_complexity_gaps'].append(gap_id)
-            
-            # High repeat content
-            if gap_feature.get('repeat_content', 0) > 30:
-                feature_driven['repeat_rich_gaps'].append(gap_id)
-            
-            # Long homopolymers
-            if gap_feature.get('max_homopolymer', 0) > 8:
-                feature_driven['homopolymer_gaps'].append(gap_id)
-            
-            # Masked regions
-            if gap_feature.get('n_content', 0) > 10:
-                feature_driven['masked_region_gaps'].append(gap_id)
-        
-        return feature_driven
-    
-    def _calculate_problematic_overlap(self, reference_analysis: Dict[str, Any]) -> Dict[str, Any]:
-        """Calculate overlap between gaps and known problematic regions."""
-        challenging_regions = reference_analysis.get('challenging_regions', {})
-        
-        if not challenging_regions or not self.gaps:
-            return {}
-        
-        overlap_stats = {
-            'total_gaps': len(self.gaps),
-            'gaps_in_challenging_regions': 0,
-            'challenging_region_gap_density': {},
-            'gap_difficulty_correlation': 0.0
-        }
-        
-        challenging_gap_count = 0
-        total_gap_length = 0
-        challenging_gap_length = 0
-        
-        for gap in self.gaps:
-            ref_id = gap['chromosome']
-            gap_length = gap['length']
-            total_gap_length += gap_length
-            
-            if ref_id in challenging_regions:
-                challenging_data = challenging_regions[ref_id]
-                difficulty_score = challenging_data.get('challenging_score', 0)
-                
-                # If the reference is challenging, count this gap
-                if difficulty_score >= 2:  # Moderate to high difficulty
-                    challenging_gap_count += 1
-                    challenging_gap_length += gap_length
-        
-        overlap_stats['gaps_in_challenging_regions'] = challenging_gap_count
-        
-        if challenging_gap_count > 0:
-            overlap_stats['challenging_region_gap_density'] = {
-                'gap_count_ratio': challenging_gap_count / len(self.gaps),
-                'gap_length_ratio': challenging_gap_length / total_gap_length,
-                'enrichment_factor': (challenging_gap_count / len(self.gaps)) / 
-                                   max(0.1, len([r for r in challenging_regions.values() 
-                                                if r.get('challenging_score', 0) >= 2]) / 
-                                       len(challenging_regions))
-            }
-        
-        return overlap_stats

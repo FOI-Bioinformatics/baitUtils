@@ -5,13 +5,22 @@ self-alignment, numeric bait IDs, the ViennaRNA guard and abbreviations.
 """
 
 import importlib.util
+import inspect
 import json
+import logging
+import random
 import sys
 import types
 
+import numpy as np
 import pytest
 
 from baitUtils import sequence_analysis
+from baitUtils.coverage_stats import CoverageAnalyzer
+from baitUtils.gap_analysis import GapAnalyzer
+from baitUtils.json_export import to_jsonable, tool_versions
+from baitUtils.reference_analyzer import ReferenceAnalyzer
+from baitUtils.report_generator import InteractiveReportGenerator
 from baitUtils.mapping_utils import PSLHit, PSLParser, filter_hits
 from baitUtils.sequence_analysis import SequenceAnalyzer
 
@@ -159,3 +168,67 @@ def test_subcommand_abbreviation_refused(dataset, tmp_path, run_cli, capsys, fak
     assert error.value.code == 2
     assert "unrecognized arguments" in capsys.readouterr().err
     run_cli(base + ["--filter-identity", "95"])
+
+
+# ------------------------------------------- evaluate outputs and dead code
+
+
+@pytest.mark.parametrize("identity_tiers", [None, [80.0]])
+def test_hits_on_unknown_reference_not_counted(dataset, tmp_path, caplog, identity_tiers):
+    """N-20: a hit on a reference absent from the FASTA does not make a bait mapped."""
+    size = 120
+    row = [size, 0, 0, 0, 0, 0, 0, 0, "+", "U_00", size, 0, size,
+           "chrZ", 1000, 0, size, 1, f"{size},", "0,", "0,"]
+    psl = tmp_path / "off_reference.psl"
+    psl.write_text(dataset["psl"].read_text() + "\t".join(str(c) for c in row) + "\n")
+    analyzer = CoverageAnalyzer(psl, dataset["reference"], oligos_file=dataset["baits"],
+                                identity_tiers=identity_tiers)
+    stats = analyzer.analyze()
+    assert stats["mapped_oligos"] == 39
+    assert stats["total_mappings"] == 39
+    assert stats["strand_counts"] == {"+": 39, "-": 0}
+    assert "U_00" not in set(analyzer.hit_table["oligo_id"])
+    warnings = [r.getMessage() for r in caplog.records
+                if r.levelno == logging.WARNING and "not in the reference" in r.getMessage()]
+    assert len(warnings) == 1 and warnings[0].startswith("Skipped 1 hit ")
+
+
+def test_to_jsonable_array_nan():
+    assert to_jsonable(np.array([np.nan, np.inf, 1.0])) == [None, None, 1.0]
+    assert to_jsonable(np.array([[-np.inf], [2.0]])) == [[None], [2.0]]
+
+
+def test_tool_versions_without_bedtools():
+    assert "bedtools" not in tool_versions()
+
+
+def test_gap_analysis_has_no_correlation_result(dataset):
+    """F-23: the unreachable correlation code and its empty result key are gone."""
+    analyzer = CoverageAnalyzer(dataset["psl"], dataset["reference"])
+    stats = analyzer.analyze()
+    results = GapAnalyzer(stats, dataset["reference"],
+                          coverage_arrays=analyzer.coverage_arrays).analyze()
+    assert not [key for key in results if "correlation" in key]
+    assert "reference_analysis" not in inspect.signature(GapAnalyzer.analyze).parameters
+
+
+def test_correlations_not_applicable_when_all_rho_nan():
+    """F-51: constant depth and breadth on every window give no rank correlation."""
+    rng = random.Random(1)
+    sequence = "".join(rng.choice("ACGT") for _ in range(4000))
+    result = ReferenceAnalyzer("x.fa", {}, window_size=1000,
+                               coverage_arrays={"r": np.ones(4000, dtype=int)},
+                               reference_sequences={"r": sequence}).analyze()
+    corr = result["coverage_correlations"]
+    assert corr["windows"] == 4
+    assert corr["applicable"] is False
+    assert "constant" in corr["reason"]
+    assert result["analysis_summary"]["correlations_applicable"] is False
+
+    # the breadth by GC decile does not depend on a correlation and stays reported
+    report = InteractiveReportGenerator.__new__(InteractiveReportGenerator)
+    report.reference_analysis = result
+    report.table_count = 0
+    html = report._create_correlation_tables()
+    assert "not applicable" in html
+    assert "Window breadth and depth by GC decile." in html
