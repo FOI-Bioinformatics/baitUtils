@@ -216,10 +216,21 @@ Grouped so that each phase can ship on its own, most valuable first.
    regression tests in `tests/test_audit2_phase3.py`.* N-41, N-42 (paired window test; a design
    change that alters reported p-values, so it needs a CHANGELOG note),
    N-43, N-44 (ranking change, also user-visible), N-45 to N-50.
-4. **`check` and `fill` correctness.** N-17, N-18, N-19, N-20, N-21,
-   N-22, N-23, N-3.
-5. **Smaller items and performance.** N-2, N-4, N-9, N-10, N-13, N-36,
-   N-37, N-40, N-53 to N-61, and the open F items in section 4.
+4. **`check` and `fill` correctness.** *Fixed: N-17, N-19, N-21, N-22,
+   N-23 and N-20 for `check` and `fill` in 0.7.0; N-18, N-3 and N-20 for
+   `evaluate` (unreleased; see the CHANGELOG), with regression tests in
+   `tests/test_audit2_phase4.py` and `tests/test_audit2_phase5.py`.* N-17,
+   N-18, N-19, N-20, N-21, N-22, N-23, N-3.
+5. **Smaller items and performance.** *Fixed: N-36 and F-46 in 0.9.0, F-52
+   with phase 2, F-56 (vectorised low-complexity measure); the other items
+   below (unreleased; see the CHANGELOG), with regression tests in
+   `tests/test_audit2_phase5.py` and `tests/test_report_details.py`, and the
+   `plot` colours of section 4. F-48 and F-50 are not fixed.* N-2, N-4, N-9,
+   N-10, N-13, N-36, N-37, N-40, N-53 to N-61, and the open F items in
+   section 4.
+
+N-5 is in neither phase and is not fixed; nothing reads the query block
+starts it concerns.
 
 Phases 2 and 3 change numbers that users compare across runs (quality
 scores of assemblies with N runs, `compare` p-values and ranking), so they

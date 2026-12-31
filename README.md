@@ -19,7 +19,9 @@ marginal-gain selection. 0.8.0 adds the `tile` command, target regions, a
 background screen, reference groups, identity tiers and duplicate reporting;
 `check` and `fill` no longer count N bases as uncovered. 0.9.0 replaces the
 window depth tests in `compare` by a block permutation test and takes the
-depth target of the quality score from `--target-coverage`.
+depth target of the quality score from `--target-coverage`. 0.10.0 refuses
+abbreviated options, renames the `map` configuration key for `--min-identity`
+to `pblat_min_identity` and reports identities in steps of 0.1 as BLAT does.
 
 ## Installation
 
@@ -67,12 +69,14 @@ Two options sit in front of the command name (`--config` may also follow it):
 - `--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}` sets the logging level
   for any command (a per-command `--verbose` or `--quiet` wins).
 - `--config file.json` supplies option defaults. The file maps command
-  names to option destinations (`--min-identity` is `min_identity`), with a
+  names to option destinations (`--min-identity` is `min_identity`, except
+  for `map`, where it is pblat's seed identity and the key is
+  `pblat_min_identity`), with a
   `common` block whose keys apply to every command that has them; values on
   the command line override it. Values are checked like command-line values
   (type, allowed choices, `true`/`false` for switches, a list for `--sets`),
-  and an invalid value stops the run with a usage error. Write `--config`
-  in full; abbreviations such as `--conf` are refused.
+  and an invalid value stops the run with a usage error. Options cannot be
+  abbreviated; `--conf` for `--config`, for example, is refused.
 
 ```json
 {
@@ -82,9 +86,10 @@ Two options sit in front of the command name (`--config` may also follow it):
 }
 ```
 
-A `temp_dir` in the config `common` section makes `check` and `fill` print the
-deprecation warning; set it under the `evaluate` and `compare` sections
-instead.
+Keys in the `common` section are not applied to the options of `check` and
+`fill` that have no effect (`temp_dir`, `max_passes`, `stall_rounds`,
+`max_oligos_per_pass`), so a `common` `temp_dir` reaches `evaluate` and
+`compare` without a deprecation warning.
 
 ### stats
 
@@ -94,8 +99,9 @@ baitUtils stats -i baits.fasta -o stats/ --filter \
 ```
 
 Writes `sequence_statistics.tsv` (one row per bait), `summary.txt` and, with
-`--filter`, `filtered_sequences.fasta` containing the baits that pass. All
-baits stay in the table with a `kept` column.
+`--filter`, `filtered_sequences.fasta` containing the baits that pass. These
+files are also written, without records, when none pass or the input is
+empty. All baits stay in the table with a `kept` column.
 
 Columns: `length`, `gc_content`, `melting_temperature` (nearest-neighbour Tm;
 salt and strand concentrations from `--na`, `--dnac1`, `--dnac2`; `NA` for a
@@ -159,8 +165,8 @@ Runs the mapper (`-i` baits, `-r` reference) and writes, under `-o` with the
   written reverse-complemented so that all baits are in reference orientation
 
 Identity follows BLAT's calculation, so `--filter-identity` is on the same
-scale as pblat's `-minIdentity` (`--min-identity`, `--min-score` and
-`--min-match` are passed to pblat and warned about under minimap2).
+scale as pblat's `-minIdentity`, in steps of 0.1 (`--min-identity`,
+`--min-score` and `--min-match` are passed to pblat and warned about under minimap2).
 `--min-match-count` additionally requires a number of matching bases per hit
 (default 0, no limit).
 `--max-hits` treats baits with more passing hits as unmapped, which removes
@@ -202,7 +208,8 @@ baitUtils check --alignments mapping/run-mapping.psl --reference reference.fasta
   --uncovered-fasta uncovered.fasta --n-split-fasta uncovered_split.fasta
 ```
 
-Converts PSL or PAF hits (aligned blocks) to intervals, computes depth with
+Converts PSL or PAF hits (aligned blocks; the files may be gzipped, `.gz`) to
+intervals, computes depth with
 numpy (`baitUtils/coverage_engine.py`, the same engine as `evaluate`) and
 reports runs below `--min-coverage` (default 1). Hits count when their BLAT
 identity is at least `--min-identity` (default 90) and their aligned length
@@ -217,9 +224,12 @@ FASTA (usually a reference name mismatch), stops the run with exit status 1.
 passing hit are named in a warning. `--longest-uncovered-out` lists the uncovered
 stretches, limited to those of at least `--uncovered-length-cutoff` bases
 (default 0, all). `--uncovered-fasta` exports the uncovered
-sequence, optionally extended by `--extend-region`; with `--n-split-fasta`
-the regions are also written split at N runs into pieces of at least
-`--min-oligo-length`. Depth in `check` and `fill` is held in memory; with a 50 Mb reference (10 contigs) and 300k alignments, peak memory was about 1.1 GB.
+sequence, optionally extended by `--extend-region`. `--n-split-fasta` writes
+the regions split at N runs into pieces of at least `--min-oligo-length`, with
+or without `--uncovered-fasta`. `check` stops with exit status 1 if an output
+path equals an input path or another output path. Depth in `check` and `fill`
+is held in memory; with a 50 Mb reference (10 contigs) and 300k alignments,
+peak memory was about 1.1 GB.
 `--temp-dir` has no effect since 0.7.0 (a warning is printed) and will be
 removed in 1.0.
 
@@ -331,12 +341,15 @@ evaluation/
                                    coordinates; the JSON and BED are 0-based)
   recommendations.txt
   benchmark_analysis.txt           observed metrics against design targets
-  coverage_evaluation_report.html  report (plotly.js from CDN unless --offline-plots)
+  coverage_evaluation_report.html  report
   plots/                           static figures (--plot-format, --plot-dpi)
   interactive_plots/               plotly figures
   intermediates/mapping.psl        mapper output, with --keep-intermediates
                                    (mapping.paf under minimap2)
 ```
+
+The report and the pages in `interactive_plots/` load plotly.js from a CDN;
+with `--offline-plots` they embed it.
 
 The report has a table of contents, numbered figures and tables, summary
 tiles, a per-reference table (length, GC, N, breadth over all bases and

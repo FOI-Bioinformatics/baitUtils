@@ -25,15 +25,15 @@ The project follows a modular, well-factored architecture with clear separation 
 
 ### Core Utilities
 - **`sequence_analysis.py`**: Core sequence analysis functions (GC content, Tm, MFE, entropy, complexity)
-- **`coverage_analysis.py`**: steps shared by `check` and `fill`: hit filtering, forced-oligo reading, uncovered-region writing, FASTA export with N-splitting, the output writer and the deprecated no-op options
+- **`coverage_analysis.py`**: steps shared by `check` and `fill`: hit filtering, output path checks, forced-oligo reading, uncovered-region writing, FASTA export with N-splitting, the output writer and the deprecated no-op options
 - **`coverage_engine.py`**: numpy coverage engine used by every coverage command: the one reference loader (`read_reference`), hit-to-mapping conversion, depth arrays, uncovered intervals, run-length depth, N masks (`n_masks`), target masks from BED (`read_target_mask`) and coverage per identity tier (`breadth_by_identity`)
 - **`plotting_utils.py`**: Comprehensive plotting utilities with multiple chart types
 - **`mapping_utils.py`**: pblat and minimap2 runners, the single alignment parser (`PSLHit`, `parse_psl`, `parse_paf`, `parse_alignments`, BLAT identity) and the per-bait hit table
 - **`background.py`**: background (off-target) screen used by `map` and `evaluate` (`--background`): per-bait in-silico hits in a second genome
 - **`sequence_features.py`**: vectorized sequence features (GC, entropy, homopolymers, duplicated k-mers, window features and window coverage)
 - **`json_export.py`**: JSON writer, tool version record and argument record used by evaluate and compare
-- **`config.py`**: JSON configuration file applied as argparse defaults (`--config` anywhere on the command line)
-- **`cli_utils.py`**: `add_argument` with hidden aliases for the pre-0.6 option spellings, the shared logging options, argparse value types
+- **`config.py`**: JSON configuration file applied as argparse defaults (`--config` anywhere on the command line); `common` keys are not applied to options marked `deprecated`
+- **`cli_utils.py`**: `add_argument` with hidden aliases for the pre-0.6 option spellings and a `deprecated` mark for options without effect, the shared logging options, argparse value types
 - **`logging_utils.py`**: single logging configuration; the dispatcher configures it, command modules call `ensure_logging`
 - **`templates/`**: CSS and JavaScript for the HTML reports
 - **`gap_filling_algorithm.py`**: Marginal-gain selection (`select_baits`): lazy greedy over baits, gain counted on every locus
@@ -200,6 +200,12 @@ The suite runs under pytest (tests/conftest.py provides a small dataset with han
 - **Command workflows**: End-to-end command testing
 - **Edge cases**: Error handling, malformed inputs, empty datasets
 - **Integration tests**: Multi-module workflows
+- **Second audit, phases 4 and 5**: `test_audit2_phase4.py`,
+  `test_audit2_phase5.py` and `test_report_details.py`
+- **Packaging**: `test_packaging.py` builds the wheel and checks the report
+  templates; it skips without the `build` package
+
+`pytest.ini` turns a `RuntimeWarning` into a test failure.
 
 ### Fixtures and external tools
 - `tests/conftest.py` builds the dataset and puts fake `pblat` and `minimap2`
@@ -234,7 +240,7 @@ baitUtils evaluate -i oligos.fasta -r reference.fasta -o results/ \
 - **`quality_scorer.py`**: Quality score in 0-1 with Excellent/Good/Fair/Poor categories;
   the depth target is `--target-coverage`, and the targets used are in `quality_score.targets`
 - **`reference_analyzer.py`**: Per-reference and per-window features with Spearman correlations against observed coverage
-- **`gap_analysis.py`**: Gap characterization with sequence correlation
+- **`gap_analysis.py`**: Gap characterization and per-gap sequence features
 
 ## Comparative Analysis (compare command)
 

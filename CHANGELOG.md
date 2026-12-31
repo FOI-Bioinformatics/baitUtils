@@ -1,5 +1,90 @@
 # Changelog
 
+## 0.10.0 (unreleased)
+
+Phases 4 and 5 of `docs/code_audit_2026-11.md` (finding numbers below refer
+to that report and to `docs/code_audit_2026-10.md`) and other housekeeping.
+Regression tests are in `tests/test_audit2_phase4.py`,
+`tests/test_audit2_phase5.py` and `tests/test_report_details.py`.
+
+### Changed
+
+- In a configuration file, the key of `map --min-identity` (pblat's seed
+  identity) is `pblat_min_identity`. A `min_identity` key, the identity
+  filter of the other commands, no longer reaches `map`: in the `common`
+  section it applies to the other commands only (it made `map` fail above the
+  `--filter-identity` value), and in the `map` section it is warned about as
+  unused. The command-line spellings are unchanged (N-2).
+- Options after the command name can no longer be abbreviated; write them in
+  full. For example, `--min-cov` for `--min-coverage` is refused, and
+  `map --filter 95`, ambiguous before, is reported as unrecognised; write
+  `--filter-identity` (N-40).
+- The percent identity of a hit truncates BLAT's mismatches per thousand to
+  an integer, as BLAT does (`pslCalcMilliBad`). Identities are multiples of
+  0.1 and can be up to 0.1 higher than in 0.9.0, so a hit just below a
+  threshold before (for example 89.92 at 90) can now pass it (N-4).
+- `versions.bedtools` is removed from `evaluation.json` and
+  `comparison.json`; no command runs bedtools.
+- The `gap_analysis` blocks of `evaluation.json` and `comparison.json` no
+  longer have the `reference_correlations` key, which was always empty. The
+  unused code behind it is removed (F-23).
+- `coverage_correlations.applicable` is false, with a `reason`, when no
+  correlation can be computed (coverage or every feature constant across
+  windows); it was true with every rho undefined. The GC decile table is
+  still shown (F-51).
+- `plot` uses the colours of `baitUtils/design.py`; the correlation heatmap
+  has a fixed range of -1 to 1.
+- A `temp_dir`, `max_passes`, `stall_rounds` or `max_oligos_per_pass` key in
+  the `common` section of a configuration file is no longer applied to the
+  `check` and `fill` options that have no effect, so it prints no deprecation
+  warning. A command section still sets them.
+- Python API: `GapAnalyzer.analyze()` takes no argument.
+  `ForcedOligoHandler.without_hits` is replaced by `without_mappings`, which
+  takes the coverage mappings. `SelectionResult` has the new field
+  `forced_missing`, and `select_baits` no longer logs a warning about forced
+  IDs without a mapping. `PSLParser.parse_psl_file` is an instance method and
+  `last_hit_table` an instance attribute (F-41). `PSLHit.milli_bad` returns
+  an integer. `SequenceProcessor.export_uncovered_fasta` accepts None as
+  `output_path`. `cli_utils.add_argument` takes `deprecated=True` for options
+  without effect.
+
+### Fixed
+
+- `check` stops with exit status 1, before it reads or writes anything, if an
+  output path equals an input path or another output path, as `fill` does; it
+  overwrote the file.
+- `check` and `fill`: `--n-split-fasta` writes its file also without
+  `--uncovered-fasta` (N-18).
+- `check` and `fill` read gzipped PSL and PAF alignment files (`.psl.gz`,
+  `.paf.gz`) (N-3).
+- `check` also names, in its warning about forced baits without a passing
+  hit, forced IDs whose hits are all on references absent from the FASTA; if
+  that holds for every forced ID, the error now says that no forced oligo
+  matched.
+- `fill`: the memory used to evaluate a bait whose own loci overlap no longer
+  grows with the distance between its loci. The selection is unchanged.
+- `evaluate` and `compare` skip hits on references that are absent from the
+  reference FASTA, with a warning; they were counted in the mapped baits and
+  strand counts (N-20).
+- `stats` writes its table, `summary.txt` and, with `--filter`,
+  `filtered_sequences.fasta` also when no sequence passes or the input is
+  empty, so a file from an earlier run is not left in place (N-9).
+  `self_alignment_score` ignores case (soft masking) (N-10).
+- `plot` reads `sequence_id` as text, so numeric IDs are not plotted as a
+  statistic (N-13).
+- A failure to load ViennaRNA's DNA parameters is a warning and the energies
+  are not computed, instead of a crash on import (F-53).
+- NaN and infinity inside arrays are written as `null` in JSON (N-37).
+- Reports and figures: base-pair labels are rounded before the unit is chosen
+  and missing values read "n/a", also for results reloaded from
+  `evaluation.json` (N-61); gaps with equal truncated labels are separate bars
+  in "Largest gaps", which are now spaced (N-53, N-55); the Gaps tile reads
+  "bp in gaps" (N-54); the static depth histogram has an overflow bar (N-56);
+  "Depth per reference" notes when only the 25 longest references are shown
+  (N-57); reference and set names are escaped in Plotly text (N-58); the
+  cumulative depth curve is faster to compute (N-59); `--offline-plots` also
+  embeds plotly.js in `interactive_plots/*.html` (N-60).
+
 ## 0.9.0 (2026-12-31)
 
 ### Added
