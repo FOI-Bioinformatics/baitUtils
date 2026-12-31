@@ -19,8 +19,8 @@ Regression tests are in `tests/test_audit2_phase4.py`,
   full. For example, `--min-cov` for `--min-coverage` is refused, and
   `map --filter 95`, ambiguous before, is reported as unrecognised; write
   `--filter-identity` (N-40).
-- The percent identity of a hit truncates BLAT's mismatches per thousand to
-  an integer, as BLAT does (`pslCalcMilliBad`). Identities are multiples of
+- Percent identity is computed from BLAT's mismatches per thousand truncated
+  to an integer, as BLAT does (`pslCalcMilliBad`). Identities are multiples of
   0.1 and can be up to 0.1 higher than in 0.9.0, so a hit just below a
   threshold before (for example 89.92 at 90) can now pass it (N-4).
 - `versions.bedtools` is removed from `evaluation.json` and
@@ -76,8 +76,8 @@ Regression tests are in `tests/test_audit2_phase4.py`,
   are not computed, instead of a crash on import (F-53).
 - NaN and infinity inside arrays are written as `null` in JSON (N-37).
 - Reports and figures: base-pair labels are rounded before the unit is chosen
-  and missing values read "n/a", also for results reloaded from
-  `evaluation.json` (N-61); gaps with equal truncated labels are separate bars
+  and missing base-pair values and scores read "n/a", also for results
+  reloaded from `evaluation.json` (N-61); gaps with equal truncated labels are separate bars
   in "Largest gaps", which are now spaced (N-53, N-55); the Gaps tile reads
   "bp in gaps" (N-54); the static depth histogram has an overflow bar (N-56);
   "Depth per reference" notes when only the 25 longest references are shown

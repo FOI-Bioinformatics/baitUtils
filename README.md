@@ -99,9 +99,9 @@ baitUtils stats -i baits.fasta -o stats/ --filter \
 ```
 
 Writes `sequence_statistics.tsv` (one row per bait), `summary.txt` and, with
-`--filter`, `filtered_sequences.fasta` containing the baits that pass. These
-files are also written, without records, when none pass or the input is
-empty. All baits stay in the table with a `kept` column.
+`--filter`, `filtered_sequences.fasta` containing the baits that pass. They are
+also written when no bait passes (`filtered_sequences.fasta` is then empty)
+or when the input is empty. All baits stay in the table with a `kept` column.
 
 Columns: `length`, `gc_content`, `melting_temperature` (nearest-neighbour Tm;
 salt and strand concentrations from `--na`, `--dnac1`, `--dnac2`; `NA` for a
