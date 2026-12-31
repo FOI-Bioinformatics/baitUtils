@@ -66,25 +66,31 @@ def _group_by_bait(mappings: Mappings, lengths: Dict[str, int]) -> Dict[str, Lis
     }
 
 
-def _own_overlaps(bait_maps: List[_BaitMapping]) -> Dict[str, Tuple[int, int, List[Tuple[int, int]]]]:
+def _own_overlaps(bait_maps: List[_BaitMapping]) -> Dict[str, List[Tuple[int, int, List[Tuple[int, int]]]]]:
     """
-    References on which the bait's own blocks overlap, with the span (lo, hi)
-    and all of the bait's blocks on that reference.
+    Clusters of the bait's own overlapping blocks, per reference. A cluster
+    is a set of two or more blocks chained by overlap (touching blocks do
+    not overlap), given as (lo, hi, blocks) with its merged span; clusters
+    and blocks are sorted by start. Blocks that overlap no other block of
+    the bait are in no cluster, and references without a cluster are absent.
     """
     per_ref: Dict[str, List[Tuple[int, int]]] = defaultdict(list)
     for ref, _start, _end, blocks in bait_maps:
         per_ref[ref].extend(blocks)
     out = {}
     for ref, blocks in per_ref.items():
-        if len(blocks) < 2:
-            continue
         blocks.sort()
-        reach = blocks[0][1]
-        for s, e in blocks[1:]:
-            if s < reach:
-                out[ref] = (blocks[0][0], max(e for _s, e in blocks), blocks)
-                break
-            reach = max(reach, e)
+        groups: List[Tuple[int, int, List[Tuple[int, int]]]] = []
+        for s, e in blocks:
+            if groups and s < groups[-1][1]:
+                lo, hi, members = groups[-1]
+                members.append((s, e))
+                groups[-1] = (lo, max(hi, e), members)
+            else:
+                groups.append((s, e, [(s, e)]))
+        clusters = [g for g in groups if len(g[2]) > 1]
+        if clusters:
+            out[ref] = clusters
     return out
 
 
@@ -182,32 +188,30 @@ def select_baits(
                 raise ValueError(f"mask for {ref} has length {arr.size}, reference length {n}")
             assess[ref] = arr
 
+    def block_gain(ref: str, s: int, e: int) -> int:
+        below = depth[ref][s:e] < threshold
+        if assess is not None:
+            below &= assess[ref][s:e]
+        return int(np.count_nonzero(below))
+
     def mapping_gains(bait: str) -> List[int]:
-        if assess is None:
-            return [
-                sum(int(np.count_nonzero(depth[ref][s:e] < threshold)) for s, e in blocks)
-                for ref, _start, _end, blocks in baits[bait]
-            ]
-        return [
-            sum(int(np.count_nonzero((depth[ref][s:e] < threshold) & assess[ref][s:e]))
-                for s, e in blocks)
-            for ref, _start, _end, blocks in baits[bait]
-        ]
+        return [sum(block_gain(ref, s, e) for s, e in blocks)
+                for ref, _start, _end, blocks in baits[bait]]
 
     def bait_gain(bait: str, per_mapping: List[int]) -> int:
-        ov = overlaps.get(bait)
-        if ov is None:
-            return sum(per_mapping)
-        total = sum(g for (ref, _s, _e, _b), g in zip(baits[bait], per_mapping)
-                    if ref not in ov)
-        for ref, (lo, hi, blocks) in ov.items():
-            mult = np.zeros(hi - lo, dtype=np.int32)
-            for s, e in blocks:
-                mult[s - lo:e - lo] += 1
-            deficit = np.maximum(threshold - depth[ref][lo:hi], 0)
-            if assess is not None:
-                deficit = np.where(assess[ref][lo:hi], deficit, 0)
-            total += int(np.minimum(mult, deficit).sum())
+        total = sum(per_mapping)
+        # per_mapping counts every block once; recount each cluster of the
+        # bait's overlapping blocks with multiplicity.
+        for ref, clusters in overlaps.get(bait, {}).items():
+            for lo, hi, blocks in clusters:
+                mult = np.zeros(hi - lo, dtype=np.int32)
+                for s, e in blocks:
+                    mult[s - lo:e - lo] += 1
+                    total -= block_gain(ref, s, e)
+                deficit = np.maximum(threshold - depth[ref][lo:hi], 0)
+                if assess is not None:
+                    deficit = np.where(assess[ref][lo:hi], deficit, 0)
+                total += int(np.minimum(mult, deficit).sum())
         return total
 
     def spacing_ok(bait: str, per_mapping: List[int]) -> bool:

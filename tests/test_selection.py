@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from baitUtils.coverage_engine import OligoMapping
-from baitUtils.gap_filling_algorithm import SelectionResult, select_baits
+from baitUtils.gap_filling_algorithm import (
+    SelectionResult, _group_by_bait, _own_overlaps, select_baits)
 
 L = {"chr": 1000}
 
@@ -139,6 +140,63 @@ def test_partially_overlapping_own_hits():
     r = select_baits(m6, {"chr": 150}, min_coverage=2, forced=["f"])
     # deficits: 0-50 -> 2 (mult 1), 50-100 -> 1 (mult 2), 100-150 -> 2 (mult 1)
     assert r.gains["Z"] == 50 + 50 + 50
+
+
+def bait_on(ref, intervals, bait="Z"):
+    """Grouped mappings of one bait, one hit per interval, as _own_overlaps takes them."""
+    hits = [OligoMapping(bait, ref, s, e, hit_id=str(i)) for i, (s, e) in enumerate(intervals)]
+    return _group_by_bait({ref: hits}, {ref: max(e for _s, e in intervals)})[bait]
+
+
+def test_own_overlap_clusters_not_whole_span():
+    maps = bait_on("chr", [(0, 120), (60, 180), (9_000_000, 9_000_120)])
+    assert _own_overlaps(maps)["chr"] == [(0, 180, [(0, 120), (60, 180)])]
+
+
+def test_own_overlap_clusters_are_chained_and_sorted():
+    # 0-100, 90-200 and 190-300 form one cluster by chaining; 300-400 only
+    # touches it and stays single; 500-600 occurs twice.
+    maps = bait_on("chr", [(500, 600), (190, 300), (300, 400), (0, 100), (500, 600), (90, 200)])
+    assert _own_overlaps(maps)["chr"] == [
+        (0, 300, [(0, 100), (90, 200), (190, 300)]),
+        (500, 600, [(500, 600), (500, 600)]),
+    ]
+    assert _own_overlaps(bait_on("chr", [(0, 100), (100, 200)])) == {}
+
+
+def test_gain_with_distant_own_locus():
+    hits = [(0, 120), (60, 180), (9_000_000, 9_000_120)]
+    m7 = {"chr": [OligoMapping("Z", "chr", s, e, hit_id=str(i)) for i, (s, e) in enumerate(hits)]}
+    r = select_baits(m7, {"chr": 10_000_000})
+    assert r.gains["Z"] == 180 + 120
+
+
+def test_own_overlap_gain_matches_per_position_definition():
+    # Random baits with several own hits, random prior depth and mask: the gain
+    # equals sum(min(mult, deficit)) over an array of the whole reference.
+    rng = random.Random(3)
+    n = 200
+
+    def random_hits(bait):
+        hits = []
+        for i in range(rng.randint(1, 6)):
+            s = rng.randrange(n - 1)
+            hits.append(OligoMapping(bait, "chr", s, min(n, s + rng.randint(1, 50)), hit_id=str(i)))
+        return hits
+
+    for _ in range(200):
+        prior, z = random_hits("f"), random_hits("Z")
+        mask = np.array([rng.random() < 0.8 for _ in range(n)])
+        depth, mult = np.zeros(n, dtype=int), np.zeros(n, dtype=int)
+        for h in prior:
+            depth[h.start:h.end] += 1
+        for h in z:
+            mult[h.start:h.end] += 1
+        for threshold in (1, 3):
+            r = select_baits({"chr": prior + z}, {"chr": n}, min_coverage=threshold,
+                             forced=["f"], mask={"chr": mask})
+            expected = int(np.minimum(mult, np.maximum(threshold - depth, 0))[mask].sum())
+            assert r.gains.get("Z", 0) == expected
 
 
 def test_min_contribution_threshold():
