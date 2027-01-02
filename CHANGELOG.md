@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0 (unreleased)
+## 0.10.0 (2027-01-02)
 
 Phases 4 and 5 of `docs/code_audit_2026-11.md` (finding numbers below refer
 to that report and to `docs/code_audit_2026-10.md`) and other housekeeping.
